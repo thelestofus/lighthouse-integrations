@@ -2,6 +2,7 @@ import type {
   Answer,
   CertificationReviewProposal,
   PaidRequestReviewProposal,
+  RecommendationTarget,
   ReminderRecipient,
 } from '../investigation.types.js';
 import type { Intent } from './intent-detector.js';
@@ -38,6 +39,16 @@ function groupByPerson(rows: Row[]): ReminderRecipient[] {
   return [...recipients.values()];
 }
 
+function recommendationTarget(row: Row): RecommendationTarget {
+  return {
+    assignmentId: text(row, 'id'),
+    courseId: text(row, 'course_id'),
+    title: text(row, 'course_title'),
+    recommendedBy: text(row, 'recommended_by'),
+    version: Number(row.version),
+  };
+}
+
 export class ProposalHandlers {
   constructor(
     private readonly runner: QueryRunner,
@@ -70,8 +81,15 @@ export class ProposalHandlers {
     };
   }
 
-  private acceptRecommendations(): Answer {
-    return { answer: 'Recommendations are not available yet.', evidence: [], usage: null };
+  private async acceptRecommendations(): Promise<Answer> {
+    const rows = await this.runner.rows(queries.pendingRecommendations);
+    const assignments = rows.map(recommendationTarget);
+    return {
+      answer: `Prepared the acceptance of ${assignments.length} pending recommendations. Nothing was accepted.`,
+      evidence: [evidenceOf('Pending recommendations', 'recommendations', rows)],
+      usage: null,
+      proposal: { type: 'ACCEPT_RECOMMENDATIONS', assignments },
+    };
   }
 
   private async reviewCertification(certificationId: string): Promise<Answer> {

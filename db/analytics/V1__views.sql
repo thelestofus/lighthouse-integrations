@@ -220,6 +220,29 @@ where case current_setting('lighthouse.role', true)
         else false
       end;
 
+create or replace view analytics.recommendations with (security_barrier = true) as
+select a.assignment_id as id,
+       a.person_id,
+       n.display_name as person_name,
+       a.course_id,
+       c.title as course_title,
+       rn.display_name as recommended_by,
+       a.assigned_date,
+       a.state,
+       a.version,
+       'learning:assignment:' || a.assignment_id as source_ref
+from learning.assignment a
+join learning.course c on c.course_id = a.course_id
+left join analytics_scope.person_names n on n.person_id = a.person_id
+left join analytics_scope.person_names rn on rn.person_id = a.assigned_by_person_id
+where a.type = 'RECOMMENDED'
+  and case current_setting('lighthouse.role', true)
+        when 'training' then true
+        when 'employee' then a.person_id in (select ca.person_id from analytics_scope.caller ca)
+        when 'manager' then a.person_id in (select vp.person_id from analytics_scope.visible_people vp)
+        else false
+      end;
+
 create or replace view analytics.data_freshness with (security_barrier = true) as
 select f.source as id,
        f.source,
@@ -352,6 +375,18 @@ comment on column analytics.certifications.expires_on is 'Expiration date of the
 comment on column analytics.certifications.version is 'Certification version for optimistic concurrency.';
 comment on column analytics.certifications.source_ref is 'Provenance reference of the certification.';
 
+comment on view analytics.recommendations is 'Recommended courses assigned in Learning. Employees see their own, managers their direct reports, Training all, Finance none.';
+comment on column analytics.recommendations.id is 'Assignment id used as evidence id.';
+comment on column analytics.recommendations.person_id is 'Person who received the recommendation.';
+comment on column analytics.recommendations.person_name is 'Display name of the recipient from the HR record.';
+comment on column analytics.recommendations.course_id is 'Recommended course id.';
+comment on column analytics.recommendations.course_title is 'Recommended course title.';
+comment on column analytics.recommendations.recommended_by is 'Display name of the person who recommended the course.';
+comment on column analytics.recommendations.assigned_date is 'Date the recommendation was made.';
+comment on column analytics.recommendations.state is 'Assignment state: ASSIGNED (pending), ACCEPTED or DECLINED.';
+comment on column analytics.recommendations.version is 'Assignment version for optimistic concurrency.';
+comment on column analytics.recommendations.source_ref is 'Provenance reference of the assignment.';
+
 comment on view analytics.data_freshness is 'Date of the most recent data per source; quote it as the data date of every answer.';
 comment on column analytics.data_freshness.id is 'Source name used as evidence id.';
 comment on column analytics.data_freshness.source is 'compliance_import, compliance_calculation or learning.';
@@ -369,5 +404,6 @@ grant select on
   analytics.paid_requests,
   analytics.paid_requests_already_completed,
   analytics.certifications,
+  analytics.recommendations,
   analytics.data_freshness
 to lighthouse_mcp;

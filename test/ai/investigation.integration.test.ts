@@ -174,13 +174,30 @@ describe('investigations (deterministic mode)', () => {
     });
   });
 
-  it('says recommendations are not available yet and proposes nothing', async () => {
+  it('proposes accepting the pending recommendations of the caller without accepting anything', async () => {
     const response = await harness.ask(EMPLOYEE_A, 'employee', 'Accept my pending recommendations');
 
     expect(response.status).toBe(200);
-    expect(response.body.answer).toContain('Recommendations are not available yet.');
-    expect(response.body.evidence).toEqual([]);
-    expect(response.body.proposal).toBeUndefined();
+    expect(response.body.proposal).toEqual({
+      type: 'ACCEPT_RECOMMENDATIONS',
+      assignments: [
+        {
+          assignmentId: 'AS-1',
+          courseId: 'CA',
+          title: 'Safety advanced',
+          recommendedBy: 'Manager One',
+          version: 2,
+        },
+      ],
+    });
+    expect(response.body.evidence).toEqual([
+      {
+        label: 'Pending recommendations',
+        view: 'recommendations',
+        rowIds: ['AS-1'],
+        sourceRefs: ['learning:assignment:AS-1'],
+      },
+    ]);
   });
 
   it('reviews a certification for training and only analyzes', async () => {

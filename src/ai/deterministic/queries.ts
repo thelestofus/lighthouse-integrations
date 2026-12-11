@@ -17,6 +17,8 @@ export const queries = {
     'select id, source, reference, detected_on::text as detected_on, source_ref from analytics.identity_issues order by detected_on, id',
   paidForCompleted: `select ${REQUEST_COLUMNS} from analytics.paid_requests_already_completed order by id`,
   pendingFinance: `select ${REQUEST_COLUMNS} from analytics.paid_requests where stage = 'FINANCE' and state = 'PENDING' order by id`,
+  pendingRecommendations:
+    "select id, course_id, course_title, recommended_by, version, source_ref from analytics.recommendations where state = 'ASSIGNED' order by assigned_date, id",
   certification: (id: string) =>
     `select id, person_name, name, status, evidence_count, expires_on::text as expires_on, version, source_ref from analytics.certifications where id::text = ${literal(id)}`,
   paidRequest: (id: string) =>

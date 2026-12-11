@@ -22,7 +22,7 @@ describe('settings', () => {
       mcpDatabasePassword: 'synthetic',
       redis: { host: '127.0.0.1', port: 6379, sentinels: [] },
       ai: {
-        model: 'gpt-5-codex',
+        model: 'gpt-6.2-sol',
         mcpUrl: 'http://127.0.0.1:8082/internal/mcp',
         limits: {
           userMaxPerWindow: 10,
