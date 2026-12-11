@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/thelestofus/lighthouse-integrations
+      LOCAL_TAG: lighthouse-integrations:${{ github.sha }}
+      REGISTRY_TAG: ghcr.io/thelestofus/lighthouse-integrations:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Build image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          load: true
+          provenance: false
+          tags: |
+            ${{ env.LOCAL_TAG }}
+            ${{ env.REGISTRY_TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=integrations
+          cache-to: type=gha,scope=integrations,mode=max
+      - name: Scan image
+        run: |
+          docker save --output "$RUNNER_TEMP/release.tar" "$LOCAL_TAG"
+          docker run --rm -v "$RUNNER_TEMP/release.tar:/release.tar:ro" \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /release.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push scanned image and record digest
+        run: |
+          docker push "$REGISTRY_TAG" | tee "$RUNNER_TEMP/push.log"
+          DIGEST="$(sed -n 's/^.*digest: \(sha256:[0-9a-f]\{64\}\) size:.*$/\1/p' "$RUNNER_TEMP/push.log" | tail -n 1)"
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$DIGEST" > image-digest.txt
+          printf "Image: %s@%s\n" "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-digest
+          path: image-digest.txt
+          if-no-files-found: error
+          retention-days: 90

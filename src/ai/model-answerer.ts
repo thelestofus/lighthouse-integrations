@@ -1,0 +1,84 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { SETTINGS, type Settings } from '../platform/config/settings.js';
+import { StructuredLogger } from '../platform/logging/structured-logger.js';
+import { CodexAgentRunner } from './codex-agent-runner.js';
+import { ProposalBuilder } from './deterministic/proposal-builder.js';
+import type { Answer, AnswerContext, EvidenceRef, InvestigationAnswerer } from './investigation.types.js';
+
+const ModelOutput = z.object({
+  answer: z.string(),
+  evidence: z.array(
+    z.object({
+      label: z.string(),
+      view: z.string(),
+      rowIds: z.array(z.string()),
+      sourceRefs: z.array(z.string()),
+    }),
+  ),
+});
+
+function rowIdCount(items: EvidenceRef[]): number {
+  return items.reduce((total, item) => total + item.rowIds.length, 0);
+}
+
+export class ModelOutputError extends Error {
+  constructor() {
+    super('The model did not return the required output');
+  }
+}
+
+@Injectable()
+export class ModelAnswerer implements InvestigationAnswerer {
+  readonly mode = 'model' as const;
+
+  constructor(
+    @Inject(SETTINGS) private readonly settings: Settings,
+    private readonly runner: CodexAgentRunner,
+    private readonly proposals: ProposalBuilder,
+    private readonly logger: StructuredLogger,
+  ) {}
+
+  async answer(context: AnswerContext): Promise<Answer> {
+    const { model, apiKey, mcpUrl, limits } = this.settings.ai;
+    const run = await this.runner.run({
+      question: context.question,
+      model,
+      apiKey: apiKey ?? '',
+      mcpUrl,
+      bearer: context.bearer,
+      signal: context.signal,
+    });
+    if (run.usage !== null && run.usage.outputTokens > limits.maxOutputTokens) {
+      return {
+        answer: 'The investigation exceeded its output token budget and was discarded.',
+        evidence: [],
+        usage: run.usage,
+        refused: true,
+      };
+    }
+    const parsed = this.parse(run.finalResponse);
+    const evidence = this.confirmed(context, parsed.evidence);
+    context.session.grantProposalBudget();
+    const proposal = await this.proposals.build(context);
+    return { answer: parsed.answer, evidence, usage: run.usage, ...(proposal === undefined ? {} : { proposal }) };
+  }
+
+  private confirmed(context: AnswerContext, claimed: EvidenceRef[]): EvidenceRef[] {
+    const evidence = context.session.returnedEvidence.confirm(claimed);
+    this.logger.info('model evidence checked', {
+      operation: 'ai.evidence',
+      outcome: 'success',
+      droppedEvidence: rowIdCount(claimed) - rowIdCount(evidence),
+    });
+    return evidence;
+  }
+
+  private parse(finalResponse: string): Pick<Answer, 'answer' | 'evidence'> {
+    try {
+      return ModelOutput.parse(JSON.parse(finalResponse));
+    } catch {
+      throw new ModelOutputError();
+    }
+  }
+}
