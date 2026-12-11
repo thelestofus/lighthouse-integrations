@@ -16,6 +16,8 @@ import request from 'supertest';
 
 const API_KEY = 'sk-synthetic-test-key';
 const DATABASE_SECRET = 'synthetic-database-secret';
+const OBLIGATION_ONE = '00000000-0000-0000-0000-00000000b001';
+const OBLIGATION_TWO = '00000000-0000-0000-0000-00000000b002';
 
 function person(email: string, role: UserContext['role']): UserContext {
   return { subject: `subject-${email}`, username: email, email, role };
@@ -70,7 +72,7 @@ describe('model mode with a fake Codex client', () => {
   });
 
   beforeAll(async () => {
-    database = await FixtureDatabase.start('investigation-fixture.sql');
+    database = await FixtureDatabase.startWithViews();
     redis = await RedisFixture.start();
     capture = new LogCapture();
     harness = await InvestigationHarness.create(
@@ -109,7 +111,7 @@ describe('model mode with a fake Codex client', () => {
         finalResponse: JSON.stringify({
           answer: `You have ${total.rows[0]?.total} obligations. Data as of the freshness view.`,
           evidence: [
-            { label: 'Obligations', view: 'obligations', rowIds: ['1', '2', '99'], sourceRefs: [] },
+            { label: 'Obligations', view: 'obligations', rowIds: [OBLIGATION_ONE, OBLIGATION_TWO, '99'], sourceRefs: [] },
             { label: 'Invented', view: 'people', rowIds: ['1'], sourceRefs: [] },
           ],
         }),
@@ -129,7 +131,7 @@ describe('model mode with a fake Codex client', () => {
     expect(response.body).toMatchObject({
       mode: 'model',
       answer: 'You have 2 obligations. Data as of the freshness view.',
-      evidence: [{ label: 'Obligations', view: 'obligations', rowIds: ['1', '2'], sourceRefs: [] }],
+      evidence: [{ label: 'Obligations', view: 'obligations', rowIds: [OBLIGATION_ONE, OBLIGATION_TWO], sourceRefs: [] }],
       dataAsOf: '2030-06-01T08:00:00.000Z',
       toolCalls: [{ tool: 'run_sql', outcome: 'success', rows: 2 }],
       usage: { inputTokens: 120, outputTokens: 80 },
@@ -232,11 +234,11 @@ describe('model mode with a fake Codex client', () => {
   });
 
   it('adds an action proposal built from scoped tool results to a model answer', async () => {
-    const response = await harness.ask('report.a@example.test', 'employee', 'Accept my pending recommendations');
+    const response = await harness.ask('manager.one@example.test', 'manager', 'Remind who has a course due by Friday');
 
     expect(response.body.proposal).toMatchObject({
-      type: 'ACCEPT_RECOMMENDATIONS',
-      assignments: [{ assignmentId: '10', version: 1 }],
+      type: 'REMINDER',
+      recipients: [{ displayName: 'Report A' }, { displayName: 'Report B' }],
     });
   });
 
@@ -357,10 +359,10 @@ describe('model mode with a fake Codex client', () => {
       return { finalResponse: JSON.stringify({ answer: 'done', evidence: [] }), usage: null };
     };
 
-    const response = await harness.ask('report.a@example.test', 'employee', 'Accept my pending recommendations');
+    const response = await harness.ask('manager.one@example.test', 'manager', 'Remind who has a course due by Friday');
 
     expect(response.status).toBe(200);
-    expect(response.body.proposal).toMatchObject({ type: 'ACCEPT_RECOMMENDATIONS' });
+    expect(response.body.proposal).toMatchObject({ type: 'REMINDER' });
   });
 
   it('logs the model investigation without the question or the answer text', async () => {

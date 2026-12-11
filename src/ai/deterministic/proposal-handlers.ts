@@ -8,7 +8,7 @@ import type { Intent } from './intent-detector.js';
 import { queries } from './queries.js';
 import { evidenceOf, text, type QueryRunner, type Row } from './query-runner.js';
 
-const PENDING_REVIEW = 'PENDING_REVIEW';
+const PENDING_VALIDATION = 'PENDING_VALIDATION';
 const FINANCE_STAGE = 'FINANCE';
 const PENDING = 'PENDING';
 
@@ -70,23 +70,8 @@ export class ProposalHandlers {
     };
   }
 
-  private async acceptRecommendations(): Promise<Answer> {
-    const rows = await this.runner.rows(queries.pendingRecommendations);
-    return {
-      answer: `Found ${rows.length} pending recommendations. Nothing was accepted.`,
-      evidence: [evidenceOf('Pending recommendations', 'recommendations', rows)],
-      usage: null,
-      proposal: {
-        type: 'ACCEPT_RECOMMENDATIONS',
-        assignments: rows.map((row) => ({
-          assignmentId: text(row, 'id'),
-          courseId: text(row, 'course_id'),
-          title: text(row, 'course_title'),
-          recommendedBy: text(row, 'recommended_by'),
-          version: Number(row.version),
-        })),
-      },
-    };
+  private acceptRecommendations(): Answer {
+    return { answer: 'Recommendations are not available yet.', evidence: [], usage: null };
   }
 
   private async reviewCertification(certificationId: string): Promise<Answer> {
@@ -122,7 +107,7 @@ export class ProposalHandlers {
         `Evidence documents attached: ${evidenceCount}.`,
         expired ? `The certification expired on ${text(row, 'expires_on')}.` : 'The certification has not expired.',
       ],
-      canValidate: status === PENDING_REVIEW && evidenceCount > 0 && !expired,
+      canValidate: status === PENDING_VALIDATION && evidenceCount > 0 && !expired,
     };
   }
 
@@ -150,7 +135,7 @@ export class ProposalHandlers {
       };
     }
     const stage = text(row, 'stage');
-    const status = text(row, 'status');
+    const status = text(row, 'state');
     const alreadyCompleted = row.already_completed === true;
     return {
       type: 'PAID_REQUEST_REVIEW',

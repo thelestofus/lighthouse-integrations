@@ -90,11 +90,11 @@ export class AnalysisHandlers {
   private async paidForCompleted(): Promise<Answer> {
     const rows = await this.runner.rows(queries.paidForCompleted);
     const lines = rows.map(
-      (row) => `${text(row, 'person_name')}: ${text(row, 'course_title')} (${text(row, 'stage')}, ${text(row, 'status')}, EUR ${text(row, 'cost_eur')})`,
+      (row) => `${text(row, 'person_name')}: ${text(row, 'course_title')} (${text(row, 'stage')}, ${text(row, 'state')}, EUR ${text(row, 'cost_eur')})`,
     );
     return answered(
       summarize('Paid requests for courses already completed:', 'No paid request is for a course already completed.', lines),
-      [evidenceOf('Paid requests for completed courses', 'paid_requests', rows)],
+      [evidenceOf('Paid requests for completed courses', 'paid_requests_already_completed', rows)],
     );
   }
 
