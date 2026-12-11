@@ -45,7 +45,7 @@ export interface Settings {
 }
 
 const DEFAULT_ISSUER = 'http://localhost:8180/realms/lighthouse';
-const DEFAULT_MODEL = 'gpt-5-codex';
+const DEFAULT_MODEL = 'gpt-6.2-sol';
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];

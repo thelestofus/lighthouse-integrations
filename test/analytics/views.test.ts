@@ -65,6 +65,7 @@ describe('analytics views', () => {
     expect(await ids(employeeA, 'activities')).toEqual([obligationId('a004')]);
     expect(await ids(employeeA, 'paid_requests')).toEqual(['1']);
     expect(await ids(employeeA, 'certifications')).toEqual(['CERT-1']);
+    expect(await ids(employeeA, 'recommendations')).toEqual(['AS-1', 'AS-2']);
     expect(await ids(employeeA, 'compliance_by_bu')).toEqual([]);
     expect(await ids(employeeA, 'kpis')).toEqual([]);
     expect(await ids(employeeA, 'identity_issues')).toEqual([]);
@@ -89,6 +90,8 @@ describe('analytics views', () => {
     expect(await ids(managerOne, 'paid_requests')).toEqual(['1', '2', '5']);
     expect(await ids(managerTwo, 'paid_requests')).toEqual(['3']);
     expect(await ids(managerOne, 'certifications')).toEqual([]);
+    expect(await ids(managerOne, 'recommendations')).toEqual(['AS-1', 'AS-2']);
+    expect(await ids(managerTwo, 'recommendations')).toEqual(['AS-3']);
   });
 
   it('keeps manager scope in counts and joins', async () => {
@@ -113,6 +116,7 @@ describe('analytics views', () => {
     expect(await ids(finance, 'obligations')).toEqual([]);
     expect(await ids(finance, 'activities')).toEqual([]);
     expect(await ids(finance, 'certifications')).toEqual([]);
+    expect(await ids(finance, 'recommendations')).toEqual([]);
     expect(await ids(finance, 'compliance_by_bu')).toEqual([]);
     expect(await ids(finance, 'paid_requests')).toEqual(['1', '2', '5']);
     expect(await rows(finance, 'select person_name from analytics.paid_requests order by id')).toEqual([
@@ -128,6 +132,7 @@ describe('analytics views', () => {
     expect(await ids(training, 'activities')).toEqual([obligationId('a001'), obligationId('a004')]);
     expect(await ids(training, 'paid_requests')).toEqual(['1', '2', '3', '5']);
     expect(await ids(training, 'certifications')).toEqual(['CERT-1', 'CERT-2']);
+    expect(await ids(training, 'recommendations')).toEqual(['AS-1', 'AS-2', 'AS-3']);
     expect(await ids(training, 'kpis')).toHaveLength(3);
   });
 
@@ -216,6 +221,7 @@ describe('analytics views', () => {
       'paid_requests',
       'paid_requests_already_completed',
       'people',
+      'recommendations',
     ]);
     for (const view of views) {
       expect(view.comment, view.name).toBeTruthy();

@@ -108,3 +108,9 @@ insert into learning.approval_decision (id, request_id, sequence, stage, decisio
 insert into learning.certification (certification_id, person_id, name, expiration_date, state, evidence_reference, evidence_object_key, updated_at, version) values
   ('CERT-1', '00000000-0000-0000-0000-000000000201', 'Forklift', date '2031-01-01', 'PENDING_VALIDATION', 'evidence://one', null, timestamptz '2030-06-01 07:00:00+00', 4),
   ('CERT-2', '00000000-0000-0000-0000-000000000202', 'First aid', date '2000-01-01', 'PENDING_VALIDATION', null, 'objects/two', timestamptz '2030-06-01 07:00:00+00', 1);
+
+insert into learning.assignment (assignment_id, person_id, course_id, type, assigned_by_person_id, assigned_date, target_date, state, created_at, version) values
+  ('AS-1', '00000000-0000-0000-0000-000000000201', 'CA', 'RECOMMENDED', '00000000-0000-0000-0000-000000000101', date '2030-05-10', null, 'ASSIGNED', timestamptz '2030-05-10 08:00:00+00', 2),
+  ('AS-2', '00000000-0000-0000-0000-000000000201', 'CB', 'RECOMMENDED', '00000000-0000-0000-0000-000000000101', date '2030-05-11', null, 'ACCEPTED', timestamptz '2030-05-11 08:00:00+00', 3),
+  ('AS-3', '00000000-0000-0000-0000-000000000203', 'CC', 'RECOMMENDED', '00000000-0000-0000-0000-000000000101', date '2030-05-12', null, 'ASSIGNED', timestamptz '2030-05-12 08:00:00+00', 1),
+  ('AS-4', '00000000-0000-0000-0000-000000000201', 'CD', 'MANDATORY', '00000000-0000-0000-0000-000000000101', date '2030-05-13', date '2030-06-30', 'ASSIGNED', timestamptz '2030-05-13 08:00:00+00', 1);

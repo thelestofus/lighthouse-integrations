@@ -150,3 +150,16 @@ create table learning.certification (
     updated_at timestamptz not null,
     version bigint not null
 );
+
+create table learning.assignment (
+    assignment_id text primary key,
+    person_id uuid not null,
+    course_id text not null references learning.course (course_id),
+    type text not null,
+    assigned_by_person_id uuid,
+    assigned_date date not null,
+    target_date date,
+    state text not null,
+    created_at timestamptz not null,
+    version bigint not null
+);
