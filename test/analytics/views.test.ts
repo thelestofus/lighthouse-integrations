@@ -165,6 +165,13 @@ describe('analytics views', () => {
     expect(await ids(managerTwo, 'paid_requests_already_completed')).toEqual([]);
   });
 
+  it('carries the catalogue duration of the course on obligations', async () => {
+    expect(await rows(employeeA, 'select course_id, duration_hours::text as hours from analytics.obligations order by course_id')).toEqual([
+      { course_id: 'C1', hours: '0.750000' },
+      { course_id: 'C2', hours: null },
+    ]);
+  });
+
   it('builds obligations with titles, derived state and provenance from the current run only', async () => {
     const list = await rows(
       training,

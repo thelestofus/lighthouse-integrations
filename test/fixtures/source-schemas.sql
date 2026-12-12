@@ -116,7 +116,8 @@ create table learning.course (
     course_id text primary key,
     provider text,
     provider_content_id text,
-    title text not null
+    title text not null,
+    duration_hours numeric(12, 6)
 );
 
 create table learning.training_request (

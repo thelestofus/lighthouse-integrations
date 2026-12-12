@@ -88,13 +88,15 @@ select o.id,
        o.completed_late,
        extract(epoch from r.finished_at)::bigint as version,
        'compliance:obligation:' || o.id
-         || coalesce(':evidence:' || f.original_name || ':' || la.last_row_number, '') as source_ref
+         || coalesce(':evidence:' || f.original_name || ':' || la.last_row_number, '') as source_ref,
+       course.duration_hours
 from compliance.obligation_result o
 join analytics_scope.baseline_run b on b.run_id = o.run_id
 join compliance.calculation_run r on r.id = o.run_id
 join analytics_scope.visible_people v on v.person_id = o.person_id
 left join analytics_scope.person_names n on n.person_id = o.person_id
 left join analytics_scope.course_titles t on t.course_id = o.course_id
+left join learning.course course on course.course_id = o.course_id
 left join compliance.learning_activity la on la.id = o.evidence_activity_id
 left join compliance.import_file f on f.id = la.last_file_id;
 
@@ -279,6 +281,7 @@ comment on column analytics.obligations.id is 'Obligation result id used as evid
 comment on column analytics.obligations.person_id is 'Person who owns the obligation; joins to people.person_id.';
 comment on column analytics.obligations.person_name is 'Display name of the person from the HR record.';
 comment on column analytics.obligations.course_id is 'Course identifier of the obligation.';
+comment on column analytics.obligations.duration_hours is 'Expected duration of the course in hours from the Lighthouse catalogue; null when the catalogue has no duration.';
 comment on column analytics.obligations.course_title is 'Course title from the training catalogue, or the course id when the catalogue has no title.';
 comment on column analytics.obligations.kind is 'Kind of obligation, for example PIFOR.';
 comment on column analytics.obligations.deadline is 'Date by which the course must be completed.';
