@@ -29,6 +29,7 @@ export const catalogueCourse = z.object({
 });
 
 export const catalogueSearchCourse = catalogueCourse.extend({
+  cost: text(40).nullable().optional(),
   mandatory: z.enum(['due', 'overdue', 'completed']).nullable().optional(),
 });
 
