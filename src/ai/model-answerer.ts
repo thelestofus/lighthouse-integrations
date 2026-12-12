@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { placeCharts } from '../mcp/charts/chart-markers.js';
 import { DomainVocabulary } from '../mcp/domain-vocabulary.js';
 import type { UserContext } from '../platform/auth/user-context.js';
 import { SETTINGS, type Settings } from '../platform/config/settings.js';
@@ -85,7 +86,15 @@ export class ModelAnswerer implements InvestigationAnswerer {
       ? undefined
       : await this.proposals.build(context);
     const followUps = followUpsOf(parsed.followUps, context.question);
-    return { answer: parsed.answer, evidence, usage: run.usage, ...(followUps.length > 0 ? { followUps } : {}), ...(proposal === undefined ? {} : { proposal }) };
+    const charted = placeCharts(parsed.answer, context.session.charts);
+    return {
+      answer: charted.answer,
+      evidence,
+      usage: run.usage,
+      ...(charted.charts.length > 0 ? { charts: charted.charts } : {}),
+      ...(followUps.length > 0 ? { followUps } : {}),
+      ...(proposal === undefined ? {} : { proposal }),
+    };
   }
 
   private async prompt(context: AnswerContext): Promise<string> {

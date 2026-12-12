@@ -1,5 +1,6 @@
 import type { RolePolicy } from '../ai/role-policy.js';
 import type { UserContext } from '../platform/auth/user-context.js';
+import { MAX_CHARTS, type Chart, type ChartData } from './charts/chart-spec.js';
 import { ReturnedEvidence } from './returned-evidence.js';
 
 export const PROPOSAL_TOOL_CALLS = 2;
@@ -14,6 +15,7 @@ export interface ToolCallRecord {
 export class InvestigationSession {
   private readonly records: ToolCallRecord[] = [];
   private readonly listeners: ((call: ToolCallRecord) => void)[] = [];
+  private readonly builtCharts: Chart[] = [];
   private reservedToolCalls = 0;
   private open = true;
   readonly returnedEvidence = new ReturnedEvidence();
@@ -41,6 +43,21 @@ export class InvestigationSession {
 
   get toolCalls(): readonly ToolCallRecord[] {
     return this.records;
+  }
+
+  get charts(): readonly Chart[] {
+    return this.builtCharts;
+  }
+
+  get canAddChart(): boolean {
+    return this.builtCharts.length < MAX_CHARTS;
+  }
+
+  addChart(chart: ChartData): Chart | undefined {
+    if (!this.canAddChart) return undefined;
+    const stored = { id: `c${this.builtCharts.length + 1}`, ...chart };
+    this.builtCharts.push(stored);
+    return stored;
   }
 
   get isOpen(): boolean {

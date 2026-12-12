@@ -3,6 +3,9 @@ import type { UserContext } from '../platform/auth/user-context.js';
 import { startStopwatch } from '../platform/logging/stopwatch.js';
 import { StructuredLogger } from '../platform/logging/structured-logger.js';
 import { ANALYTICS_SCHEMA } from './allowed-sql.js';
+import { chartFrom } from './charts/chart-builder.js';
+import { chartMarker } from './charts/chart-markers.js';
+import { CHART_TOOL, MAX_CHARTS, type ChartRequest } from './charts/chart-spec.js';
 import type { InvestigationSession } from './investigation-session.js';
 import { SchemaCatalog } from './schema-catalog.js';
 import { ScopedQueryExecutor } from './scoped-query-executor.js';
@@ -11,8 +14,11 @@ import { SqlGuard } from './sql-guard.js';
 const MAX_EVIDENCE_IDS = 50;
 const EVIDENCE_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
 const ID_COLUMN = 'id';
+const CHART_PREVIEW_ROWS = 20;
 
 export type ToolOutcome = 'success' | 'rejected' | 'failed';
+
+type ScopedRows = { readonly rows: Record<string, unknown>[]; readonly truncated: boolean } | { readonly reasons: readonly string[] };
 
 export interface ToolResult {
   readonly outcome: ToolOutcome;
@@ -61,6 +67,23 @@ export class InvestigationTools {
     return this.execute(session, 'run_sql', () => this.runValidated(session, sql, user));
   }
 
+  buildChart(session: InvestigationSession, request: ChartRequest): Promise<ToolResult> {
+    return this.execute(session, CHART_TOOL, async () => {
+      if (!session.canAddChart) return rejected(`An answer holds at most ${MAX_CHARTS} charts`);
+      const scoped = await this.scopedRows(session, request.sql);
+      if ('reasons' in scoped) return rejected('The SQL was refused', { reasons: scoped.reasons });
+      const built = chartFrom(request, scoped.rows, scoped.truncated);
+      if ('problem' in built) return rejected(built.problem);
+      const chart = session.addChart(built.chart);
+      if (chart === undefined) return rejected(`An answer holds at most ${MAX_CHARTS} charts`);
+      return {
+        outcome: 'success',
+        payload: { marker: chartMarker(chart.id), rows: chart.rows.length, truncated: chart.truncated, preview: chart.rows.slice(0, CHART_PREVIEW_ROWS) },
+        count: chart.rows.length,
+      };
+    });
+  }
+
   getEvidence(session: InvestigationSession, view: string, ids: string[]): Promise<ToolResult> {
     return this.execute(session, 'get_evidence', async () => {
       const problem = await this.evidenceProblem(view, ids);
@@ -87,11 +110,17 @@ export class InvestigationTools {
   }
 
   private async runValidated(session: InvestigationSession, sql: string, user: UserContext = session.user): Promise<ToolResult> {
+    const scoped = await this.scopedRows(session, sql, user);
+    if ('reasons' in scoped) return rejected('The SQL was refused', { reasons: scoped.reasons });
+    return { outcome: 'success', payload: { rows: scoped.rows, truncated: scoped.truncated }, count: scoped.rows.length };
+  }
+
+  private async scopedRows(session: InvestigationSession, sql: string, user: UserContext = session.user): Promise<ScopedRows> {
     const validation = this.guard.validate(sql);
-    if (!validation.valid) return rejected('The SQL was refused', { reasons: validation.reasons });
+    if (!validation.valid) return { reasons: validation.reasons };
     const { rows, truncated } = await this.executor.run(user, validation.sql);
     session.returnedEvidence.record(validation.views, rows);
-    return { outcome: 'success', payload: { rows, truncated }, count: rows.length };
+    return { rows, truncated };
   }
 
   private async execute(

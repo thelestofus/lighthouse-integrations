@@ -19,12 +19,13 @@ function route(role: Role, question: string, overrides: Partial<RouteInput> = {}
     policy: policy(),
     actionTools: [],
     today: TODAY,
+    modelAvailable: false,
     ...overrides,
   });
 }
 
 describe('routeQuestion', () => {
-  it('sends a question the deterministic answerer knows to the deterministic tier', () => {
+  it('sends a question the deterministic answerer knows to the deterministic tier when no model is available', () => {
     expect(route('employee', 'Which of my courses are overdue?')).toEqual({ tier: 'deterministic', reasons: ['known_intent'] });
     expect(route('training', 'Quais pedidos aguardam a formação?')).toEqual({ tier: 'deterministic', reasons: ['known_intent'] });
     expect(route('employee', 'List my recommended courses')).toEqual({ tier: 'deterministic', reasons: ['known_intent'] });
@@ -38,6 +39,18 @@ describe('routeQuestion', () => {
     const history = Array.from({ length: 5 }, () => TURN);
 
     expect(route('employee', 'Which of my courses are overdue?', { history })).toEqual({ tier: 'deterministic', reasons: ['known_intent'] });
+  });
+
+  it('sends a question the deterministic answerer knows to a model tier when a model is available', () => {
+    expect(route('employee', 'Which of my courses are overdue?', { modelAvailable: true })).toEqual({ tier: 'standard', reasons: ['open_question'] });
+    expect(route('employee', 'Quais são as notificações que estão pendentes pra mim?', { modelAvailable: true })).toEqual({ tier: 'standard', reasons: ['open_question'] });
+    expect(route('employee', 'List my recommended courses', { modelAvailable: true }).tier).toBe('standard');
+  });
+
+  it('routes an action proposal to the model when a model is available even if its skill is published', () => {
+    const skills: RolePolicy['skills'] = ['REQUEST_DECISIONS'];
+
+    expect(route('finance', 'Approve R055', { policy: policy({ skills }), modelAvailable: true })).toEqual({ tier: 'deep', reasons: ['action_request'] });
   });
 
   it('does not route to the deterministic tier when the profile cannot run SQL', () => {
@@ -71,6 +84,10 @@ describe('routeQuestion', () => {
     ['employee', 'Qual a tendência de conclusões nos últimos meses?', ['trend']],
     ['manager', 'Show requests by business unit, stage and course', ['many_dimensions']],
     ['training', 'Compare paid requests by business unit and stage over time', ['comparison', 'trend', 'many_dimensions']],
+    ['training', 'Faça 4 gráficos dos pedidos', ['chart_request']],
+    ['manager', 'Build a report of my team', ['chart_request']],
+    ['finance', 'Monta um relatório dos pedidos pagos', ['chart_request']],
+    ['training', 'Show a dashboard with the KPIs', ['chart_request']],
   ] as const)('routes "%s: %s" to the deep tier', (role, question, reasons) => {
     expect(route(role, question)).toEqual({ tier: 'deep', reasons });
   });

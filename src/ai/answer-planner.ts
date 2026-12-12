@@ -60,6 +60,7 @@ export class AnswerPlanner {
       policy: request.policy,
       actionTools,
       today: this.clock.now(),
+      modelAvailable: this.settings.ai.auth !== undefined,
     });
     if (tier === 'deterministic') {
       return { answerer: this.deterministic, actionTools, route: { tier, model: null, effort: null, reasons } };

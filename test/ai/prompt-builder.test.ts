@@ -99,6 +99,13 @@ describe('prompt sections', () => {
     expect(prompt).not.toMatch(/\{\{(role|decisionStage|actionTools|maxTableRows)\}\}/);
   });
 
+  it('keeps the chart lines only when the role has the chart tool', () => {
+    const sections = testSections({ formatting: 'Table rules.\nCall {{chartTool}} once per chart.' });
+
+    expect(composeInstructions(context({ tools: [...READ_TOOLS, 'build_chart'], sections }))).toContain('Table rules.\nCall build_chart once per chart.');
+    expect(composeInstructions(context({ sections }))).toContain('Table rules.\n\nFollow-ups part');
+  });
+
   it('leaves out a part whose resolved text is empty', () => {
     const prompt = composeInstructions(context({ sections: testSections({ example: '', catalog: '', rules: '' }) }));
 

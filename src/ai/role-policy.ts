@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { CHART_TOOL } from '../mcp/charts/chart-spec.js';
 import { MAX_SECTION_LENGTH, PROMPT_SECTION_KEYS } from './prompts/section-keys.js';
 
-export const readToolNames = ['list_views', 'describe_view', 'run_sql', 'get_evidence'] as const;
+export const readToolNames = ['list_views', 'describe_view', 'run_sql', CHART_TOOL, 'get_evidence'] as const;
 
 export const actionToolNames = [
   'decide_request',

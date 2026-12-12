@@ -132,6 +132,7 @@ export class InvestigationService {
       toolCalls: [...session.toolCalls],
       usage: answer.usage,
       ...(plan.route === undefined ? {} : { route: plan.route }),
+      ...(answer.charts === undefined ? {} : { charts: answer.charts }),
       ...(answer.followUps === undefined ? {} : { followUps: answer.followUps }),
       ...(answer.proposal === undefined || (session.policy && !session.policy.skills.includes(answer.proposal.type)) ? {} : { proposal: answer.proposal }),
     };
