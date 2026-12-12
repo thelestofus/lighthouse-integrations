@@ -34,7 +34,7 @@ describe('settings', () => {
           windowSeconds: 600,
           userMaxRunning: 1,
           globalMaxRunning: 4,
-          timeoutMs: 60000,
+          timeoutMs: 240000,
           maxToolCalls: 12,
           maxOutputTokens: 20000,
         },

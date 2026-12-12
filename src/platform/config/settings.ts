@@ -208,7 +208,7 @@ function loadAi(env: NodeJS.ProcessEnv, port: number): AiSettings {
       windowSeconds: integer(env, 'LIGHTHOUSE_AI_WINDOW_SECONDS', 600),
       userMaxRunning: integer(env, 'LIGHTHOUSE_AI_USER_MAX_RUNNING', 1),
       globalMaxRunning: integer(env, 'LIGHTHOUSE_AI_GLOBAL_MAX_RUNNING', 4),
-      timeoutMs: integer(env, 'LIGHTHOUSE_AI_TIMEOUT_MS', 60000),
+      timeoutMs: integer(env, 'LIGHTHOUSE_AI_TIMEOUT_MS', 240000),
       maxToolCalls: integer(env, 'LIGHTHOUSE_AI_MAX_TOOL_CALLS', 12),
       maxOutputTokens: integer(env, 'LIGHTHOUSE_AI_MAX_OUTPUT_TOKENS', 20000),
     },

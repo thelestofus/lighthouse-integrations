@@ -1,3 +1,4 @@
+import { CHART_TOOL } from '../../mcp/charts/chart-spec.js';
 import type { Role } from '../../platform/auth/user-context.js';
 import { decisionStageOf } from '../decision-stage.js';
 import { PROMPT_SECTIONS, type PromptSection, type SectionCondition } from './prompt-sections.js';
@@ -23,6 +24,7 @@ function variablesOf(context: InstructionContext): Variables {
     ['decisionStage', decisionStageOf(context.role)],
     ['actionTools', context.actionTools.length > 0 ? context.actionTools.join(', ') : undefined],
     ['maxTableRows', String(MAX_TABLE_ROWS)],
+    ['chartTool', context.tools.includes(CHART_TOOL) ? CHART_TOOL : undefined],
   ]);
 }
 

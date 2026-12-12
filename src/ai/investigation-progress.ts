@@ -1,11 +1,12 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import type { Response } from 'express';
+import { CHART_TOOL } from '../mcp/charts/chart-spec.js';
 import type { ToolCallRecord } from '../mcp/investigation-session.js';
 import type { InvestigationResponse } from './investigation.types.js';
 
 export const NDJSON_CONTENT_TYPE = 'application/x-ndjson';
 
-const ACTIVITIES = ['list_views', 'describe_view', 'run_sql'] as const;
+const ACTIVITIES = ['list_views', 'describe_view', 'run_sql', CHART_TOOL] as const;
 const OUTCOMES = ['success', 'rejected', 'failed'] as const;
 
 export type ProgressActivity = (typeof ACTIVITIES)[number] | 'other';

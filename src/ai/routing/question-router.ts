@@ -15,6 +15,7 @@ export interface RouteInput {
   readonly policy: RolePolicy | undefined;
   readonly actionTools: readonly string[];
   readonly today: Date;
+  readonly modelAvailable: boolean;
 }
 
 export interface RouteDecision {
@@ -45,6 +46,7 @@ const ACTION: Vocabulary = {
 const COMPARISON: Vocabulary = { words: ['vs', 'versus'], stems: ['compar', 'contrast'], phrases: ['em relacao a', 'relative to'] };
 const CAUSE: Vocabulary = { words: ['why'], stems: ['caus', 'motiv', 'explain', 'explic', 'expliq'], phrases: ['por que', 'how come'] };
 const TREND: Vocabulary = { stems: ['trend', 'tendenc', 'evolu', 'grow', 'cresc', 'declin'], phrases: ['over time', 'ao longo'] };
+const VISUAL: Vocabulary = { words: ['kpi', 'kpis'], stems: ['chart', 'graph', 'grafic', 'report', 'relator', 'dashboard', 'plot', 'visualiz', 'diagram', 'painel'] };
 const GROUPING: Vocabulary = { words: ['by', 'per', 'por', 'each', 'cada'], stems: ['breakdown', 'split', 'group', 'agrup', 'distribu', 'rank'] };
 const FACT: Vocabulary = {
   words: ['quantos', 'quantas', 'quanto', 'qual', 'quando', 'when', 'total', 'count', 'tenho'],
@@ -79,6 +81,7 @@ function deepReasons(question: Question, dimensions: number, input: RouteInput):
     ...(mentions(question, COMPARISON) ? ['comparison'] : []),
     ...(mentions(question, CAUSE) ? ['cause'] : []),
     ...(mentions(question, TREND) ? ['trend'] : []),
+    ...(mentions(question, VISUAL) ? ['chart_request'] : []),
     ...(dimensions >= MANY_DIMENSIONS ? ['many_dimensions'] : []),
     ...(input.history.length > MAX_ROUTINE_HISTORY_TURNS ? ['long_history'] : []),
   ];
@@ -103,7 +106,7 @@ export function routeQuestion(input: RouteInput): RouteDecision {
   const question = new Question(input.question);
   const dimensions = DIMENSIONS.filter((vocabulary) => mentions(question, vocabulary)).length;
   const deep = deepReasons(question, dimensions, input);
-  const known = answerableIntent(input.user, input.question, input.today, input.policy) !== undefined;
+  const known = !input.modelAvailable && answerableIntent(input.user, input.question, input.today, input.policy) !== undefined;
   if (known && !deep.some((reason) => blocksDeterministic(reason, input))) return { tier: 'deterministic', reasons: ['known_intent'] };
   if (deep.length > 0) return { tier: 'deep', reasons: deep };
   return lightOrStandard(question, dimensions);

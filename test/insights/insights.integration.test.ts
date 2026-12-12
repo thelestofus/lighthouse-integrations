@@ -196,7 +196,34 @@ describe('insights', () => {
     expect(messages[1]!.content).toContain('"mandatory":"overdue"');
   });
 
+  it('tells the model what each catalogue course costs so it can pick free or paid courses', async () => {
+    const courses = [
+      { id: 'C00001', title: 'Ethics and you', provider: 'IFCAM', category: null, duration: '15 min', cost: '0 EUR', mandatory: null },
+      { id: 'DEMO-PAID-01', title: 'Leadership retreat', provider: 'External Academy', category: null, duration: '2 h', cost: '1,200 EUR', mandatory: null },
+    ];
+    answer({
+      note: 'The catalogue has free and paid courses.',
+      results: [
+        { courseId: 'DEMO-PAID-01', why: 'Paid course at 1,200 EUR.' },
+        { courseId: 'C00001', why: 'Free course from IFCAM.' },
+      ],
+    });
+
+    const response = await post('catalogue-search', { language: 'pt', facts: { query: 'cursos gratuitos e pagos', courses } }, { role: 'employee' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.results).toEqual([
+      { courseId: 'DEMO-PAID-01', why: 'Paid course at 1,200 EUR.' },
+      { courseId: 'C00001', why: 'Free course from IFCAM.' },
+    ]);
+    const messages = (openai.received[0]!.json as { messages: { content: string }[] }).messages;
+    expect(messages[0]!.content).toContain('cost is the price of the course, and 0 EUR means free');
+    expect(messages[1]!.content).toContain('"cost":"1,200 EUR"');
+    expect(messages[1]!.content).toContain('"cost":"0 EUR"');
+  });
+
   it.each([
+    ['a course cost that is too long', 'catalogue-search', { language: 'en', facts: { query: 'x', courses: [{ id: 'C00001', title: 'A', provider: null, category: null, duration: null, cost: 'x'.repeat(41), mandatory: null }] } }, 'employee', 400],
     ['a mandatory state that is not known', 'catalogue-search', { language: 'en', facts: { query: 'x', courses: [{ id: 'C00001', title: 'A', provider: null, category: null, duration: null, mandatory: 'soon' }] } }, 'employee', 400],
     ['an employee asking for a sync summary', 'sync-summary', { language: 'en', facts: SYNC_FACTS }, 'employee', 403],
     ['an unknown insight', 'salary-band', { language: 'en', facts: {} }, 'training', 404],

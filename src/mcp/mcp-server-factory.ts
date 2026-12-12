@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { ActionToolRegistry, toCallToolResult } from './action-tool-registry.js';
+import { CHART_TOOL, CHART_TOOL_DESCRIPTION, chartRequestSchema } from './charts/chart-spec.js';
 import type { InvestigationSession } from './investigation-session.js';
 import { InvestigationTools } from './investigation-tools.js';
 import { PERSON_KPIS_TOOL } from '../ai/role-policy.js';
@@ -41,6 +42,11 @@ export class McpServerFactory {
         inputSchema: { sql: z.string().min(1).max(8000) },
       },
       async ({ sql }) => toCallToolResult(await this.tools.runSql(session, sql)),
+    );
+    if (session.allowsTool(CHART_TOOL)) server.registerTool(
+      CHART_TOOL,
+      { description: CHART_TOOL_DESCRIPTION, inputSchema: chartRequestSchema },
+      async (request) => toCallToolResult(await this.tools.buildChart(session, request)),
     );
     if (session.allowsTool('get_evidence')) server.registerTool(
       'get_evidence',

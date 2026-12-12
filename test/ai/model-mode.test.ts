@@ -35,6 +35,10 @@ function bearerOf(options: Parameters<CodexFactory>[0]): string {
 }
 
 async function callTool(url: string, bearer: string, sql: string): Promise<unknown> {
+  return callNamedTool(url, bearer, 'run_sql', { sql });
+}
+
+async function callNamedTool(url: string, bearer: string, name: string, args: Record<string, unknown>): Promise<unknown> {
   const client = new Client({ name: 'fake-codex', version: '1.0.0' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(url), {
@@ -42,7 +46,7 @@ async function callTool(url: string, bearer: string, sql: string): Promise<unkno
     }),
   );
   try {
-    const result = await client.callTool({ name: 'run_sql', arguments: { sql } });
+    const result = await client.callTool({ name, arguments: args });
     const [content] = result.content as { text: string }[];
     return JSON.parse(content?.text ?? 'null');
   } finally {
@@ -134,6 +138,32 @@ describe('model mode with a fake Codex client', () => {
     vi.unstubAllEnvs();
   });
 
+  it('returns the charts the model built through MCP where its answer places them', async () => {
+    behavior = async (bearer) => {
+      const built = (await callNamedTool(mcpUrl, bearer, 'build_chart', {
+        sql: 'select state, count(*) as total from analytics.obligations group by 1 order by 1',
+        type: 'column',
+        title: 'Obligations by state',
+        unit: 'count',
+        fields: { category: 'state', value: 'total' },
+      })) as { marker: string };
+      return {
+        finalResponse: JSON.stringify({ answer: `Your obligations by state. ${built.marker}`, evidence: [], followUps: [] }),
+        usage: { input_tokens: 20, output_tokens: 10 },
+      };
+    };
+
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', { ...MODEL_POLICY, tools: [...READ_TOOLS, 'build_chart'] });
+
+    expect(response.status).toBe(200);
+    expect(response.body.answer).toBe('Your obligations by state.\n[[chart:c1]]');
+    const [chart, ...others] = response.body.charts as { rows: { state: string; total: number }[] }[];
+    expect(others).toEqual([]);
+    expect({ ...chart, rows: undefined }).toEqual({ id: 'c1', type: 'column', title: 'Obligations by state', unit: 'count', x: 'state', y: ['total'], truncated: false, rows: undefined });
+    expect(chart?.rows.reduce((sum, row) => sum + row.total, 0)).toBe(2);
+    expect(chart?.rows.every((row) => typeof row.state === 'string')).toBe(true);
+  });
+
   it('runs the model through the MCP session of the person and reports usage', async () => {
     const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
 
@@ -202,20 +232,18 @@ describe('model mode with a fake Codex client', () => {
     expect(factoryCalls[0]?.threadOptions).toMatchObject({ model, modelReasoningEffort: effort });
   });
 
-  it('answers a known question in auto mode without calling the model', async () => {
+  it('sends a known question in auto mode to the model when model authentication exists', async () => {
     const response = await harness.ask('report.a@example.test', 'employee', 'Which of my courses are overdue?', AUTO_POLICY);
 
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({
-      mode: 'deterministic',
-      usage: null,
-      route: { tier: 'deterministic', model: null, effort: null, reasons: ['known_intent'] },
+      mode: 'model',
+      route: { tier: 'standard', model: 'test-standard', effort: 'medium', reasons: ['open_question'] },
     });
-    expect(factoryCalls).toEqual([]);
+    expect(factoryCalls).toHaveLength(1);
+    expect(factoryCalls[0]?.threadOptions).toMatchObject({ model: 'test-standard', modelReasoningEffort: 'medium' });
     const [log] = capture.byOperation('ai.investigation');
-    expect(log).toMatchObject({ mode: 'deterministic', tier: 'deterministic', outcome: 'answered' });
-    expect(log).not.toHaveProperty('model');
-    expect(log).not.toHaveProperty('effort');
+    expect(log).toMatchObject({ mode: 'model', tier: 'standard', model: 'test-standard', effort: 'medium', outcome: 'answered' });
   });
 
   it('gives the model the resolved sections of the request with the compact view catalog', async () => {

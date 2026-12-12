@@ -1,3 +1,4 @@
+import type { Chart } from '../mcp/charts/chart-spec.js';
 import type { InvestigationSession, ToolCallRecord } from '../mcp/investigation-session.js';
 import type { ModelTier, ReasoningEffort } from '../platform/config/model-routes.js';
 import type { ActionToolName } from './role-policy.js';
@@ -113,6 +114,7 @@ export interface Answer {
   readonly answer: string;
   readonly evidence: EvidenceRef[];
   readonly usage: TokenUsage | null;
+  readonly charts?: readonly Chart[];
   readonly followUps?: readonly string[];
   readonly proposal?: Proposal;
   readonly refused?: boolean;
@@ -147,6 +149,7 @@ export interface InvestigationResponse {
   readonly toolCalls: readonly ToolCallRecord[];
   readonly usage: TokenUsage | null;
   readonly route?: InvestigationRoute;
+  readonly charts?: readonly Chart[];
   readonly followUps?: readonly string[];
   readonly proposal?: Proposal;
 }
