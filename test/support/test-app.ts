@@ -52,6 +52,7 @@ export const TEST_SETTINGS: Settings = {
     baseUrl: 'http://127.0.0.1:1',
     timeoutMs: 30000,
     limits: { userMaxPerWindow: 40, windowSeconds: 60 },
+    cover: { model: 'test-image', timeoutMs: 30000, limits: { userMaxPerWindow: 10, windowSeconds: 600 } },
   },
 };
 

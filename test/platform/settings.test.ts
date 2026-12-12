@@ -51,6 +51,7 @@ describe('settings', () => {
         baseUrl: 'https://api.openai.com/v1',
         timeoutMs: 30000,
         limits: { userMaxPerWindow: 40, windowSeconds: 60 },
+        cover: { model: 'gpt-image-2', timeoutMs: 100000, limits: { userMaxPerWindow: 10, windowSeconds: 600 } },
       },
     });
   });
@@ -63,6 +64,10 @@ describe('settings', () => {
       LIGHTHOUSE_INSIGHTS_TIMEOUT_MS: '12000',
       LIGHTHOUSE_INSIGHTS_USER_MAX_PER_WINDOW: '5',
       LIGHTHOUSE_INSIGHTS_WINDOW_SECONDS: '30',
+      LIGHTHOUSE_AI_COVER_MODEL: 'gpt-image-2.6-flare',
+      LIGHTHOUSE_AI_COVER_TIMEOUT_MS: '90000',
+      LIGHTHOUSE_AI_COVER_USER_MAX_PER_WINDOW: '3',
+      LIGHTHOUSE_AI_COVER_WINDOW_SECONDS: '300',
     });
 
     expect(settings.insights).toEqual({
@@ -70,7 +75,12 @@ describe('settings', () => {
       baseUrl: 'http://127.0.0.1:9900/v1',
       timeoutMs: 12000,
       limits: { userMaxPerWindow: 5, windowSeconds: 30 },
+      cover: { model: 'gpt-image-2.6-flare', timeoutMs: 90000, limits: { userMaxPerWindow: 3, windowSeconds: 300 } },
     });
+  });
+
+  it('refuses a cover model name with unexpected characters', () => {
+    expect(() => loadSettings({ ...database, LIGHTHOUSE_AI_COVER_MODEL: 'gpt image/1' })).toThrow('LIGHTHOUSE_AI_COVER_MODEL');
   });
 
   it('refuses an insight provider that is not https or loopback', () => {
