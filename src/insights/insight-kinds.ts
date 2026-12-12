@@ -3,6 +3,7 @@ import type { Role } from '../platform/auth/user-context.js';
 import type { ModelTier } from '../platform/config/model-routes.js';
 import {
   catalogueCourse,
+  catalogueSearchCourse,
   count,
   courseId,
   factLine,
@@ -139,9 +140,9 @@ const dashboardFilter = kind({
 const catalogueSearch = kind({
   roles: EVERYONE,
   tier: 'light',
-  facts: z.object({ query: filled(200), courses: z.array(catalogueCourse).max(600) }),
+  facts: z.object({ query: filled(200), courses: z.array(catalogueSearchCourse).max(600) }),
   task:
-    'Find the catalogue courses that best match what the person wants to learn. results: up to 12 courses, best match first, ids copied from courses, each with a reason of at most 18 words based on its title, provider or category. note: one sentence, at most 30 words, saying how well the catalogue covers the request, for example that no course covers it exactly. Return an empty results list when nothing matches.',
+    'Find the catalogue courses that best match what the person wants to learn. A course with mandatory set is mandatory for this person: due, overdue or completed; when the person asks for mandatory or required courses, return those courses, overdue first, then due, then completed, and never call a course mandatory when mandatory is not set. results: up to 12 courses, best match first, ids copied from courses, each with a reason of at most 18 words based on its title, provider, category or mandatory state. note: one sentence, at most 30 words, saying how well the catalogue covers the request, for example that no course covers it exactly. Return an empty results list when nothing matches.',
   schema: json.object({ note: json.string, results: json.array(pickedCourseJson) }),
   result: z.object({ note: filled(400), results: z.array(pickedCourse).max(12) }),
   texts: (result) => [result.note, ...result.results.map((item) => item.why)],

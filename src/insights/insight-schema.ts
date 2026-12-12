@@ -28,6 +28,10 @@ export const catalogueCourse = z.object({
   duration: text(40).nullable(),
 });
 
+export const catalogueSearchCourse = catalogueCourse.extend({
+  mandatory: z.enum(['due', 'overdue', 'completed']).nullable().optional(),
+});
+
 type JsonSchema = Readonly<Record<string, unknown>>;
 
 export const json = {

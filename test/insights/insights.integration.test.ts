@@ -179,7 +179,25 @@ describe('insights', () => {
     expect((openai.received[0]!.json as { model: string; reasoning_effort: string })).toMatchObject({ model: 'test-light', reasoning_effort: 'low' });
   });
 
+  it('tells the model which catalogue courses are mandatory for the person', async () => {
+    const courses = [
+      { id: 'C00001', title: 'Ethics and you', provider: 'IFCAM', category: null, duration: '15 min', mandatory: 'overdue' },
+      { id: 'C00002', title: 'Excel basics', provider: 'LinkedIn Learning', category: null, duration: null, mandatory: null },
+      { id: 'C00003', title: 'Scrum foundations', provider: 'LinkedIn Learning', category: null, duration: null },
+    ];
+    answer({ note: 'One course is mandatory for you.', results: [{ courseId: 'C00001', why: 'Mandatory for you and overdue.' }] });
+
+    const response = await post('catalogue-search', { language: 'pt', facts: { query: 'obrigatorios', courses } }, { role: 'employee' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.results).toEqual([{ courseId: 'C00001', why: 'Mandatory for you and overdue.' }]);
+    const messages = (openai.received[0]!.json as { messages: { content: string }[] }).messages;
+    expect(messages[0]!.content).toContain('A course with mandatory set is mandatory for this person');
+    expect(messages[1]!.content).toContain('"mandatory":"overdue"');
+  });
+
   it.each([
+    ['a mandatory state that is not known', 'catalogue-search', { language: 'en', facts: { query: 'x', courses: [{ id: 'C00001', title: 'A', provider: null, category: null, duration: null, mandatory: 'soon' }] } }, 'employee', 400],
     ['an employee asking for a sync summary', 'sync-summary', { language: 'en', facts: SYNC_FACTS }, 'employee', 403],
     ['an unknown insight', 'salary-band', { language: 'en', facts: {} }, 'training', 404],
     ['facts that do not match', 'sync-summary', { language: 'en', facts: { kept: -1 } }, 'training', 400],
