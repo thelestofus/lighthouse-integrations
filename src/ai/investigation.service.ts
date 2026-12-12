@@ -38,6 +38,7 @@ export class InvestigationService {
     user: UserContext,
     request: InvestigationRequest,
     observer?: InvestigationObserver,
+    userToken?: string,
   ): Promise<InvestigationResponse> {
     const elapsedMs = startStopwatch();
     const policy = request.policy;
@@ -53,7 +54,7 @@ export class InvestigationService {
     let session: InvestigationSession | undefined;
     try {
       observer?.admitted();
-      const opened = this.sessions.open(user, investigationId, policy);
+      const opened = this.sessions.open(user, investigationId, policy, userToken);
       session = opened.session;
       if (observer !== undefined) session.onRecord((call) => observer.progress(progressOf(call, elapsedMs())));
       const answer = await this.answerWithDeadline(answerer, request, session, opened.bearer);
@@ -133,6 +134,7 @@ export class InvestigationService {
       dataAsOf: session.allowsTool('run_sql') ? await this.freshness.read(user) : null,
       toolCalls: [...session.toolCalls],
       usage: answer.usage,
+      ...(answer.followUps === undefined ? {} : { followUps: answer.followUps }),
       ...(answer.proposal === undefined || (session.policy && !session.policy.skills.includes(answer.proposal.type)) ? {} : { proposal: answer.proposal }),
     };
   }

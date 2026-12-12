@@ -33,6 +33,7 @@ export interface AiSettings {
   readonly model: string;
   readonly auth?: CodexAuth;
   readonly mcpUrl: string;
+  readonly learningUrl?: string;
   readonly limits: AiLimits;
 }
 
@@ -135,12 +136,21 @@ function codexAuth(env: NodeJS.ProcessEnv): CodexAuth | undefined {
   }
 }
 
+function learningUrl(value: string): string {
+  const url = new URL(value);
+  if (!isSafeMcpUrl(url)) {
+    throw new Error('LIGHTHOUSE_LEARNING_URL must be https or point to a loopback host');
+  }
+  return url.origin;
+}
+
 function loadAi(env: NodeJS.ProcessEnv, port: number): AiSettings {
   const auth = codexAuth(env);
   return {
     model: env.LIGHTHOUSE_AI_MODEL ?? DEFAULT_MODEL,
     ...(auth ? { auth } : {}),
     mcpUrl: mcpUrl(env.LIGHTHOUSE_AI_MCP_URL ?? `http://127.0.0.1:${port}/internal/mcp`),
+    ...(env.LIGHTHOUSE_LEARNING_URL ? { learningUrl: learningUrl(env.LIGHTHOUSE_LEARNING_URL) } : {}),
     limits: {
       userMaxPerWindow: integer(env, 'LIGHTHOUSE_AI_USER_MAX_PER_WINDOW', 10),
       windowSeconds: integer(env, 'LIGHTHOUSE_AI_WINDOW_SECONDS', 600),

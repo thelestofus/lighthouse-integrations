@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-export const toolNames = ['list_views', 'describe_view', 'run_sql', 'get_evidence'] as const;
+export const readToolNames = ['list_views', 'describe_view', 'run_sql', 'get_evidence'] as const;
+
+export const actionToolNames = ['decide_request', 'decide_certification', 'accept_recommendations', 'enrol_course', 'send_reminder'] as const;
+
+export const toolNames = [...readToolNames, ...actionToolNames] as const;
+
+export type ActionToolName = (typeof actionToolNames)[number];
 
 export const rolePolicySchema = z.object({
   enabled: z.boolean(),

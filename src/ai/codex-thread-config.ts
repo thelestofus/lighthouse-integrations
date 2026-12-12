@@ -1,4 +1,4 @@
-import { toolNames } from './role-policy.js';
+import { readToolNames } from './role-policy.js';
 import type { CodexOptions, ThreadOptions } from '@openai/codex-sdk';
 
 export const MCP_SERVER_NAME = 'lighthouse';
@@ -36,7 +36,7 @@ export function codexConfig(mcpUrl: string, localChatGpt = false, tools?: readon
       [MCP_SERVER_NAME]: {
         url: mcpUrl,
         bearer_token_env_var: MCP_BEARER_ENV_VAR,
-        ...(tools || localChatGpt ? { enabled_tools: [...(tools ?? toolNames)] } : {}),
+        ...(tools || localChatGpt ? { enabled_tools: [...(tools ?? readToolNames)] } : {}),
         ...(localChatGpt ? {
           required: true,
           omit_tools_from: ['deferred', 'code_mode'],

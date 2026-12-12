@@ -13,6 +13,7 @@ const ANALYTICS_SEED = 'analytics-seed.sql';
 const VIEWS = [
   new URL('../../db/analytics/V1__views.sql', import.meta.url),
   new URL('../../db/analytics/V2__assistant_views.sql', import.meta.url),
+  new URL('../../db/analytics/V3__course_catalog.sql', import.meta.url),
 ];
 
 function fixtureUrl(name: string): URL {

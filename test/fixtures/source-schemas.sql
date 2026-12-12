@@ -145,7 +145,12 @@ create table learning.course (
     provider text,
     provider_content_id text,
     title text not null,
-    duration_hours numeric(12, 6)
+    category text,
+    duration_hours numeric(12, 6),
+    cost_eur numeric(12, 2) not null default 0,
+    active boolean not null default true,
+    external_url text,
+    version bigint not null default 0
 );
 
 create table learning.training_request (

@@ -13,4 +13,5 @@ export interface UserContext {
 
 export interface AuthenticatedRequest extends Request {
   userContext: UserContext;
+  userToken: string;
 }
