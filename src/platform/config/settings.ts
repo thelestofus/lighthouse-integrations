@@ -72,11 +72,18 @@ export interface InsightLimits {
   readonly windowSeconds: number;
 }
 
+export interface CoverSettings {
+  readonly model: string;
+  readonly timeoutMs: number;
+  readonly limits: InsightLimits;
+}
+
 export interface InsightSettings {
   readonly apiKey?: string;
   readonly baseUrl: string;
   readonly timeoutMs: number;
   readonly limits: InsightLimits;
+  readonly cover: CoverSettings;
 }
 
 export interface Settings {
@@ -100,6 +107,8 @@ const DEFAULT_SPEECH_MODEL = 'gpt-4o-mini-tts';
 const DEFAULT_SPEECH_VOICE = 'coral';
 const DEFAULT_INTENT_MODEL = 'gpt-4.1-mini';
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
+const DEFAULT_COVER_MODEL = 'gpt-image-2';
+const MODEL_NAME = /^[A-Za-z0-9._-]{1,128}$/;
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];
@@ -246,6 +255,25 @@ function loadVoice(env: NodeJS.ProcessEnv): VoiceSettings {
   };
 }
 
+function modelName(env: NodeJS.ProcessEnv, name: string, fallback: string): string {
+  const value = env[name] || fallback;
+  if (!MODEL_NAME.test(value)) {
+    throw new Error(`Environment variable ${name} must be a model name of letters, digits, dots, dashes or underscores`);
+  }
+  return value;
+}
+
+function loadCover(env: NodeJS.ProcessEnv): CoverSettings {
+  return {
+    model: modelName(env, 'LIGHTHOUSE_AI_COVER_MODEL', DEFAULT_COVER_MODEL),
+    timeoutMs: integer(env, 'LIGHTHOUSE_AI_COVER_TIMEOUT_MS', 100000),
+    limits: {
+      userMaxPerWindow: integer(env, 'LIGHTHOUSE_AI_COVER_USER_MAX_PER_WINDOW', 10),
+      windowSeconds: integer(env, 'LIGHTHOUSE_AI_COVER_WINDOW_SECONDS', 600),
+    },
+  };
+}
+
 function loadInsights(env: NodeJS.ProcessEnv): InsightSettings {
   const apiKey = optionalSecret(env, 'LIGHTHOUSE_INSIGHTS_API_KEY');
   return {
@@ -256,6 +284,7 @@ function loadInsights(env: NodeJS.ProcessEnv): InsightSettings {
       userMaxPerWindow: integer(env, 'LIGHTHOUSE_INSIGHTS_USER_MAX_PER_WINDOW', 40),
       windowSeconds: integer(env, 'LIGHTHOUSE_INSIGHTS_WINDOW_SECONDS', 60),
     },
+    cover: loadCover(env),
   };
 }
 
