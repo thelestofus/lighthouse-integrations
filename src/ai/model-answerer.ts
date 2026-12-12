@@ -40,11 +40,16 @@ export class ModelAnswerer implements InvestigationAnswerer {
   ) {}
 
   async answer(context: AnswerContext): Promise<Answer> {
-    const { model, apiKey, mcpUrl, limits } = this.settings.ai;
+    const { model, auth, mcpUrl, limits } = this.settings.ai;
+    if (!auth) throw new Error('Codex authentication is required for model mode');
     const run = await this.runner.run({
       question: context.question,
-      model,
-      apiKey: apiKey ?? '',
+      history: context.history,
+      role: context.session.user.role,
+      model: context.session.policy && context.session.policy.model !== 'default' ? context.session.policy.model : model,
+      tools: context.session.policy?.tools,
+      prompt: context.session.policy?.prompt ?? '',
+      auth,
       mcpUrl,
       bearer: context.bearer,
       signal: context.signal,
@@ -60,7 +65,9 @@ export class ModelAnswerer implements InvestigationAnswerer {
     const parsed = this.parse(run.finalResponse);
     const evidence = this.confirmed(context, parsed.evidence);
     context.session.grantProposalBudget();
-    const proposal = await this.proposals.build(context);
+    const proposal = context.session.policy?.skills.length === 0 || !context.session.allowsTool('run_sql')
+      ? undefined
+      : await this.proposals.build(context);
     return { answer: parsed.answer, evidence, usage: run.usage, ...(proposal === undefined ? {} : { proposal }) };
   }
 

@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 export const SETTINGS = Symbol('SETTINGS');
 
@@ -25,9 +27,11 @@ export interface AiLimits {
   readonly maxOutputTokens: number;
 }
 
+export type CodexAuth = { apiKey: string } | { codexHome: string };
+
 export interface AiSettings {
   readonly model: string;
-  readonly apiKey?: string;
+  readonly auth?: CodexAuth;
   readonly mcpUrl: string;
   readonly limits: AiLimits;
 }
@@ -114,11 +118,28 @@ function loadRedis(env: NodeJS.ProcessEnv): RedisSettings {
   };
 }
 
+function codexAuth(env: NodeJS.ProcessEnv): CodexAuth | undefined {
+  switch (env.LIGHTHOUSE_AI_LOCAL_CHATGPT) {
+    case 'true':
+      if ((env.LIGHTHOUSE_ENVIRONMENT ?? 'local') !== 'local' || env.NODE_ENV === 'production') {
+        throw new Error('LIGHTHOUSE_AI_LOCAL_CHATGPT requires a local development environment');
+      }
+      return { codexHome: resolve(env.CODEX_HOME || join(env.HOME || homedir(), '.codex')) };
+    case undefined:
+    case 'false': {
+      const apiKey = env.OPENAI_API_KEY || env.CODEX_API_KEY;
+      return apiKey ? { apiKey } : undefined;
+    }
+    default:
+      throw new Error('LIGHTHOUSE_AI_LOCAL_CHATGPT must be true or false');
+  }
+}
+
 function loadAi(env: NodeJS.ProcessEnv, port: number): AiSettings {
-  const apiKey = env.OPENAI_API_KEY || env.CODEX_API_KEY;
+  const auth = codexAuth(env);
   return {
     model: env.LIGHTHOUSE_AI_MODEL ?? DEFAULT_MODEL,
-    ...(apiKey ? { apiKey } : {}),
+    ...(auth ? { auth } : {}),
     mcpUrl: mcpUrl(env.LIGHTHOUSE_AI_MCP_URL ?? `http://127.0.0.1:${port}/internal/mcp`),
     limits: {
       userMaxPerWindow: integer(env, 'LIGHTHOUSE_AI_USER_MAX_PER_WINDOW', 10),

@@ -1,4 +1,4 @@
-import { BadGatewayException, GatewayTimeoutException, Inject, Injectable } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, GatewayTimeoutException, ServiceUnavailableException, Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { InvestigationSession } from '../mcp/investigation-session.js';
 import { McpSessionStore } from '../mcp/mcp-session-store.js';
@@ -11,6 +11,7 @@ import { StructuredLogger } from '../platform/logging/structured-logger.js';
 import { DataFreshness } from './data-freshness.js';
 import { DeterministicAnswerer } from './deterministic/deterministic-answerer.js';
 import { InvestigationLimiter } from './investigation-limiter.js';
+import { progressOf, type InvestigationObserver } from './investigation-progress.js';
 import type { InvestigationRequest } from './investigation.request.js';
 import type {
   Answer,
@@ -33,22 +34,35 @@ export class InvestigationService {
     private readonly logger: StructuredLogger,
   ) {}
 
-  async investigate(user: UserContext, request: InvestigationRequest): Promise<InvestigationResponse> {
+  async investigate(
+    user: UserContext,
+    request: InvestigationRequest,
+    observer?: InvestigationObserver,
+  ): Promise<InvestigationResponse> {
     const elapsedMs = startStopwatch();
-    const answerer = this.settings.ai.apiKey ? this.model : this.deterministic;
+    const policy = request.policy;
+    if (policy?.enabled === false) throw new ForbiddenException('Assistant disabled for this profile');
+    const selectedModel = policy?.model ?? 'default';
+    if (!this.settings.ai.auth && !['default', 'deterministic'].includes(selectedModel)) {
+      throw new ServiceUnavailableException('Model authentication is unavailable');
+    }
+    const answerer = this.settings.ai.auth && selectedModel !== 'deterministic' ? this.model : this.deterministic;
     const investigationId = randomUUID();
-    const permit = await this.admit(user, investigationId, answerer, elapsedMs);
+    const model = selectedModel === 'default' ? this.settings.ai.model : selectedModel;
+    const permit = await this.admit(user, investigationId, answerer, model, elapsedMs);
     let session: InvestigationSession | undefined;
     try {
-      const opened = this.sessions.open(user, investigationId);
+      observer?.admitted();
+      const opened = this.sessions.open(user, investigationId, policy);
       session = opened.session;
-      const answer = await this.answerWithDeadline(answerer, request.question, session, opened.bearer);
+      if (observer !== undefined) session.onRecord((call) => observer.progress(progressOf(call, elapsedMs())));
+      const answer = await this.answerWithDeadline(answerer, request, session, opened.bearer);
       const response = await this.respond(answerer, answer, user, session);
-      this.logOutcome(answerer, answer.refused ? 'refused' : 'answered', elapsedMs(), response);
+      this.logOutcome(answerer, model, answer.refused ? 'refused' : 'answered', elapsedMs(), response);
       return response;
     } catch (error) {
       const timedOut = error instanceof InvestigationTimeout;
-      this.logOutcome(answerer, timedOut ? 'timeout' : 'failed', elapsedMs(), undefined, session?.toolCalls.length, error);
+      this.logOutcome(answerer, model, timedOut ? 'timeout' : 'failed', elapsedMs(), undefined, session?.toolCalls.length, error);
       throw markLogged(
         timedOut
           ? new GatewayTimeoutException('The investigation exceeded the time limit')
@@ -64,19 +78,20 @@ export class InvestigationService {
     user: UserContext,
     investigationId: string,
     answerer: InvestigationAnswerer,
+    model: string,
     elapsedMs: () => number,
   ) {
     try {
       return await this.limiter.acquire(user, investigationId, answerer.mode === 'model');
     } catch (error) {
-      this.logOutcome(answerer, 'rate_limited', elapsedMs(), undefined, 0, error);
+      this.logOutcome(answerer, model, 'rate_limited', elapsedMs(), undefined, 0, error);
       throw error;
     }
   }
 
   private async answerWithDeadline(
     answerer: InvestigationAnswerer,
-    question: string,
+    request: InvestigationRequest,
     session: InvestigationSession,
     bearer: string,
   ): Promise<Answer> {
@@ -90,7 +105,13 @@ export class InvestigationService {
     });
     try {
       return await Promise.race([
-        answerer.answer({ question, session, bearer, signal: controller.signal }),
+        answerer.answer({
+          question: request.question,
+          history: request.history,
+          session,
+          bearer,
+          signal: controller.signal,
+        }),
         deadline,
       ]);
     } finally {
@@ -109,15 +130,16 @@ export class InvestigationService {
       mode: answerer.mode,
       answer: answer.answer,
       evidence: answer.evidence,
-      dataAsOf: await this.freshness.read(user),
+      dataAsOf: session.allowsTool('run_sql') ? await this.freshness.read(user) : null,
       toolCalls: [...session.toolCalls],
       usage: answer.usage,
-      ...(answer.proposal === undefined ? {} : { proposal: answer.proposal }),
+      ...(answer.proposal === undefined || (session.policy && !session.policy.skills.includes(answer.proposal.type)) ? {} : { proposal: answer.proposal }),
     };
   }
 
   private logOutcome(
     answerer: InvestigationAnswerer,
+    model: string,
     outcome: string,
     durationMs: number,
     response?: InvestigationResponse,
@@ -127,8 +149,8 @@ export class InvestigationService {
     const log = outcome === 'failed' || outcome === 'timeout' ? 'error' : 'info';
     this.logger[log]('investigation finished', {
       operation: 'ai.investigation',
+      ...(answerer.mode === 'model' ? { model } : {}),
       mode: answerer.mode,
-      ...(answerer.mode === 'model' ? { model: this.settings.ai.model } : {}),
       outcome,
       durationMs,
       toolCalls: response?.toolCalls.length ?? failedToolCalls,

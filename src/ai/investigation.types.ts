@@ -67,11 +67,29 @@ export interface PaidRequestReviewProposal {
   readonly canDecide: boolean;
 }
 
+export type DecisionStage = 'MANAGER' | 'TRAINING' | 'FINANCE';
+
+export interface RequestDecisionTarget {
+  readonly requestId: string;
+  readonly personName: string;
+  readonly courseTitle: string;
+  readonly costEur: number;
+  readonly stage: string;
+  readonly version: number;
+}
+
+export interface RequestDecisionsProposal {
+  readonly type: 'REQUEST_DECISIONS';
+  readonly stage: DecisionStage;
+  readonly requests: RequestDecisionTarget[];
+}
+
 export type Proposal =
   | ReminderProposal
   | AcceptRecommendationsProposal
   | CertificationReviewProposal
-  | PaidRequestReviewProposal;
+  | PaidRequestReviewProposal
+  | RequestDecisionsProposal;
 
 export interface Answer {
   readonly answer: string;
@@ -81,8 +99,14 @@ export interface Answer {
   readonly refused?: boolean;
 }
 
+export interface ConversationTurn {
+  readonly question: string;
+  readonly answer: string;
+}
+
 export interface AnswerContext {
   readonly question: string;
+  readonly history: readonly ConversationTurn[];
   readonly session: InvestigationSession;
   readonly bearer: string;
   readonly signal: AbortSignal;

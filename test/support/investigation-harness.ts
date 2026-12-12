@@ -1,10 +1,11 @@
+import type { RolePolicy } from '../../src/ai/role-policy.js';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { CodexFactory } from '../../src/ai/codex-agent-runner.js';
 import type { McpDatabase } from '../../src/mcp/mcp-database.js';
 import type { RedisConnection } from '../../src/platform/redis/redis-connection.js';
 import type { Clock } from '../../src/platform/time/clock.js';
-import type { AiLimits, Settings } from '../../src/platform/config/settings.js';
+import type { AiLimits, CodexAuth, Settings } from '../../src/platform/config/settings.js';
 import { identityClaims, TokenFactory } from './token-factory.js';
 import { createTestApp, TEST_SETTINGS } from './test-app.js';
 import type { LogCapture } from './log-capture.js';
@@ -24,7 +25,7 @@ export class FakeClock implements Clock {
 }
 
 export interface HarnessOptions {
-  readonly apiKey?: string;
+  readonly auth?: CodexAuth;
   readonly limits?: Partial<AiLimits>;
   readonly codexFactory?: CodexFactory;
 }
@@ -48,7 +49,7 @@ export class InvestigationHarness {
       ...TEST_SETTINGS,
       ai: {
         ...TEST_SETTINGS.ai,
-        ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+        ...(options.auth === undefined ? {} : { auth: options.auth }),
         limits: { ...TEST_SETTINGS.ai.limits, ...options.limits },
       },
     };
@@ -62,11 +63,28 @@ export class InvestigationHarness {
     return new InvestigationHarness(app, tokens, clock);
   }
 
-  async ask(email: string, role: string, question: string): Promise<request.Response> {
+  async ask(email: string, role: string, question: string, policy?: RolePolicy): Promise<request.Response> {
     return request(this.app.getHttpServer())
       .post('/internal/ai/investigations')
       .set('Authorization', `Bearer ${await this.tokens.serviceToken()}`)
       .set('X-User-Authorization', `Bearer ${await this.userToken(email, role)}`)
+      .send({ question, policy });
+  }
+
+  async askStream(email: string, role: string, question: string): Promise<request.Response> {
+    return request(this.app.getHttpServer())
+      .post('/internal/ai/investigations/stream')
+      .set('Authorization', `Bearer ${await this.tokens.serviceToken()}`)
+      .set('X-User-Authorization', `Bearer ${await this.userToken(email, role)}`)
+      .buffer(true)
+      .parse((response, done) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk: string) => {
+          text += chunk;
+        });
+        response.on('end', () => done(null, text));
+      })
       .send({ question });
   }
 

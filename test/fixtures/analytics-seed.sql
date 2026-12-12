@@ -77,29 +77,35 @@ insert into compliance.rate_result (id, run_id, rate, scope_type, scope_key, num
   ('00000000-0000-0000-0000-00000000a201', '00000000-0000-0000-0000-000000000aa1', 'OBLIGATION', 'BU', 'ops', 33, 40),
   ('00000000-0000-0000-0000-00000000a202', '00000000-0000-0000-0000-000000000aa1', 'OBLIGATION', 'BU', 'finance', 9, 10),
   ('00000000-0000-0000-0000-00000000a203', '00000000-0000-0000-0000-000000000aa1', 'EMPLOYEE', 'BU', 'ops', 5, 8),
-  ('00000000-0000-0000-0000-00000000a204', '00000000-0000-0000-0000-000000000aa0', 'OBLIGATION', 'BU', 'ops', 1, 2);
+  ('00000000-0000-0000-0000-00000000a204', '00000000-0000-0000-0000-000000000aa0', 'OBLIGATION', 'BU', 'ops', 1, 2),
+  ('00000000-0000-0000-0000-00000000a205', '00000000-0000-0000-0000-000000000aa1', 'EMPLOYEE', 'BU', 'finance', 0, 0);
 
 insert into compliance.kpi_result (id, run_id, kpi, scope_type, scope_key, value, detail) values
   ('00000000-0000-0000-0000-00000000a301', '00000000-0000-0000-0000-000000000aa1', 'COMPLIANCE_RATE', 'BU', 'ops', 82.5, '{"obligation":{"numerator":33,"denominator":40}}'),
   ('00000000-0000-0000-0000-00000000a302', '00000000-0000-0000-0000-000000000aa1', 'COMPLIANCE_RATE', 'BU', 'finance', 90, '{"obligation":{"numerator":9,"denominator":10}}'),
   ('00000000-0000-0000-0000-00000000a303', '00000000-0000-0000-0000-000000000aa1', 'TOTAL_TRAINING_HOURS', 'COMPANY', 'ALL', 6.5, '{}');
 
-insert into learning.course (course_id, provider, provider_content_id, title) values
-  ('CA', 'IFCAM', 'X-ADV', 'Safety advanced'),
-  ('CB', 'IFCAM', 'X-ETH', 'Ethics advanced'),
-  ('CC', 'IFCAM', 'X-PRV', 'Privacy advanced'),
-  ('CD', 'IFCAM', 'X-FREE', 'Free webinar'),
-  ('CE', 'IFCAM', 'X-DONE', 'Security advanced');
+insert into learning.course (course_id, provider, provider_content_id, title, duration_hours) values
+  ('CA', 'IFCAM', 'X-ADV', 'Safety advanced', 1.5),
+  ('CB', 'IFCAM', 'X-ETH', 'Ethics advanced', null),
+  ('CC', 'IFCAM', 'X-PRV', 'Privacy advanced', 0.5),
+  ('CD', 'IFCAM', 'X-FREE', 'Free webinar', null),
+  ('CE', 'IFCAM', 'X-DONE', 'Security advanced', 2),
+  ('C1', null, null, 'Safety basics', 0.75);
 
 insert into learning.training_request (request_id, requester_person_id, course_id, request_date, cost_eur, state, stage, updated_at, version) values
   ('1', '00000000-0000-0000-0000-000000000201', 'CA', date '2030-05-01', 100.00, 'PENDING', 'FINANCE', timestamptz '2030-06-01 08:00:00+00', 3),
   ('2', '00000000-0000-0000-0000-000000000202', 'CB', date '2030-05-02', 250.00, 'PENDING', 'FINANCE', timestamptz '2030-06-01 08:00:00+00', 1),
-  ('3', '00000000-0000-0000-0000-000000000203', 'CC', date '2030-05-03', 80.00, 'PENDING', 'MANAGER', timestamptz '2030-06-01 08:00:00+00', 1),
+  ('3', '00000000-0000-0000-0000-000000000203', 'CC', date '2030-05-03', 80.00, 'PENDING', 'TRAINING', timestamptz '2030-06-01 08:00:00+00', 1),
   ('4', '00000000-0000-0000-0000-000000000201', 'CD', date '2030-05-04', 0.00, 'PENDING', 'MANAGER', timestamptz '2030-06-01 08:00:00+00', 1),
-  ('5', '00000000-0000-0000-0000-000000000202', 'CE', date '2030-05-05', 40.00, 'APPROVED', null, timestamptz '2030-06-01 07:00:00+00', 2);
+  ('5', '00000000-0000-0000-0000-000000000202', 'CE', date '2030-05-05', 40.00, 'APPROVED', null, timestamptz '2030-06-01 07:00:00+00', 2),
+  ('6', '00000000-0000-0000-0000-000000000202', 'CD', date '2030-05-06', 0.00, 'PENDING', 'TRAINING', timestamptz '2030-06-01 07:00:00+00', 1),
+  ('7', '00000000-0000-0000-0000-000000000103', 'CD', date '2030-05-07', 0.00, 'PENDING', 'TRAINING', timestamptz '2030-06-01 07:00:00+00', 1),
+  ('8', '00000000-0000-0000-0000-000000000104', 'CD', date '2030-05-08', 0.00, 'PENDING', 'MANAGER', timestamptz '2030-06-01 07:00:00+00', 1);
 
 insert into learning.approval_decision (id, request_id, sequence, stage, decision) values
   ('00000000-0000-0000-0000-00000000aa01', '1', 1, 'MANAGER', 'APPROVE'),
+  ('00000000-0000-0000-0000-00000000aa09', '6', 3, 'FINANCE', 'APPROVE'),
   ('00000000-0000-0000-0000-00000000aa02', '1', 2, 'TRAINING', 'APPROVE'),
   ('00000000-0000-0000-0000-00000000aa03', '5', 1, 'MANAGER', 'APPROVE'),
   ('00000000-0000-0000-0000-00000000aa04', '5', 2, 'TRAINING', 'APPROVE'),
@@ -113,4 +119,21 @@ insert into learning.assignment (assignment_id, person_id, course_id, type, assi
   ('AS-1', '00000000-0000-0000-0000-000000000201', 'CA', 'RECOMMENDED', '00000000-0000-0000-0000-000000000101', date '2030-05-10', null, 'ASSIGNED', timestamptz '2030-05-10 08:00:00+00', 2),
   ('AS-2', '00000000-0000-0000-0000-000000000201', 'CB', 'RECOMMENDED', '00000000-0000-0000-0000-000000000101', date '2030-05-11', null, 'ACCEPTED', timestamptz '2030-05-11 08:00:00+00', 3),
   ('AS-3', '00000000-0000-0000-0000-000000000203', 'CC', 'RECOMMENDED', '00000000-0000-0000-0000-000000000101', date '2030-05-12', null, 'ASSIGNED', timestamptz '2030-05-12 08:00:00+00', 1),
-  ('AS-4', '00000000-0000-0000-0000-000000000201', 'CD', 'MANDATORY', '00000000-0000-0000-0000-000000000101', date '2030-05-13', date '2030-06-30', 'ASSIGNED', timestamptz '2030-05-13 08:00:00+00', 1);
+  ('AS-4', '00000000-0000-0000-0000-000000000201', 'CD', 'MANDATORY', '00000000-0000-0000-0000-000000000101', date '2030-05-13', date '2030-06-30', 'ASSIGNED', timestamptz '2030-05-13 08:00:00+00', 1),
+  ('AS-5', '00000000-0000-0000-0000-000000000201', 'CB', 'VOLUNTARY', '00000000-0000-0000-0000-000000000201', date '2030-05-14', null, 'ASSIGNED', timestamptz '2030-05-14 08:00:00+00', 1);
+
+insert into compliance.ifcam_sync_run
+  (id, reference_date, status, kept, added, removed, modified_records, field_changes, exceptions, quarantined, created_at) values
+  ('00000000-0000-0000-0000-00000000c001', date '2030-05-01', 'COMPLETED', 9, 1, 0, 0, 0, 0, 0, timestamptz '2030-05-01 07:30:00+00'),
+  ('00000000-0000-0000-0000-00000000c002', date '2030-06-01', 'COMPLETED', 10, 2, 1, 3, 4, 0, 1, timestamptz '2030-06-01 07:30:00+00');
+
+insert into compliance.ifcam_sync_change
+  (id, sync_run_id, change_order, external_id, action, field, before_value, after_value, cause) values
+  ('00000000-0000-0000-0000-00000000c101', '00000000-0000-0000-0000-00000000c001', 1, 'EXT-OLD', 'Added', '*', '', '{"name":"Old Person"}', 'NEW_JOINER'),
+  ('00000000-0000-0000-0000-00000000c201', '00000000-0000-0000-0000-00000000c002', 1, 'EXT-10', 'Added', '*', '', '{"name":"Secret Joiner"}', 'NEW_JOINER'),
+  ('00000000-0000-0000-0000-00000000c202', '00000000-0000-0000-0000-00000000c002', 2, 'EXT-11', 'Added', '*', '', '{"name":"Secret Joiner Two"}', 'NEW_JOINER'),
+  ('00000000-0000-0000-0000-00000000c203', '00000000-0000-0000-0000-00000000c002', 3, 'EXT-12', 'Removed', '*', '{"name":"Secret Leaver"}', '', 'DEPARTURE'),
+  ('00000000-0000-0000-0000-00000000c204', '00000000-0000-0000-0000-00000000c002', 4, 'EXT-13', 'Modified', 'Business Unit', 'ops', 'finance', 'HR_REFRESH'),
+  ('00000000-0000-0000-0000-00000000c205', '00000000-0000-0000-0000-00000000c002', 5, 'EXT-13', 'Modified', 'Manager', 'Secret Boss', 'Other Boss', 'HR_REFRESH'),
+  ('00000000-0000-0000-0000-00000000c206', '00000000-0000-0000-0000-00000000c002', 6, 'EXT-14', 'Modified', 'Business Unit', 'ops', 'training', 'HR_REFRESH'),
+  ('00000000-0000-0000-0000-00000000c207', '00000000-0000-0000-0000-00000000c002', 7, 'EXT-15', 'Modified', 'Job Title', 'Analyst', 'Senior Analyst', 'HR_REFRESH');
