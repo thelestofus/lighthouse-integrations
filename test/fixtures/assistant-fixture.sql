@@ -1,0 +1,27 @@
+insert into compliance.person (id, email_key) values
+  ('00000000-0000-0000-0000-000000000105', 'manager.three@example.test'),
+  ('00000000-0000-0000-0000-000000000205', 'report.e@example.test'),
+  ('00000000-0000-0000-0000-000000000206', 'report.f@example.test'),
+  ('00000000-0000-0000-0000-000000000207', 'report.g@example.test');
+
+insert into compliance.source_record (id, dataset_type, natural_key, record_values) values
+  ('00000000-0000-0000-0000-00000000c105', 'HR_EMPLOYEES', 'manager.three@example.test', '{"Full Name":"Manager Three"}'),
+  ('00000000-0000-0000-0000-00000000c205', 'HR_EMPLOYEES', 'report.e@example.test', '{"Full Name":"Report E"}'),
+  ('00000000-0000-0000-0000-00000000c206', 'HR_EMPLOYEES', 'report.f@example.test', '{"Full Name":"Report F"}'),
+  ('00000000-0000-0000-0000-00000000c207', 'HR_EMPLOYEES', 'report.g@example.test', '{"Full Name":"Report G"}');
+
+insert into compliance.person_result (id, run_id, person_id, active, category, primary_bu, bu_supported, manager_person_id, state) values
+  ('00000000-0000-0000-0000-000000001305', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000205', true, 'Employee', 'ops', true, '00000000-0000-0000-0000-000000000105', 'NON_COMPLIANT'),
+  ('00000000-0000-0000-0000-000000001306', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000206', true, 'Employee', 'ops', true, '00000000-0000-0000-0000-000000000105', 'NON_COMPLIANT'),
+  ('00000000-0000-0000-0000-000000001307', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000207', true, 'Employee', 'legacy', false, '00000000-0000-0000-0000-000000000105', 'NON_COMPLIANT');
+
+insert into compliance.obligation_result
+  (id, run_id, person_id, course_id, kind, deadline, deadline_source, training_status, compliance_status, evidence_date, evidence_activity_id, completed_late) values
+  ('00000000-0000-0000-0000-00000000b101', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000205', 'C1', 'PIFOR', date '2001-01-01', 'ENTRY_DATE', 'NOT_COMPLETED', 'NON_COMPLIANT', null, null, false),
+  ('00000000-0000-0000-0000-00000000b102', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000205', 'C2', 'PIFOR', date '2002-01-01', 'ENTRY_DATE', 'NOT_COMPLETED', 'NON_COMPLIANT', null, null, false),
+  ('00000000-0000-0000-0000-00000000b103', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000205', 'C3', 'PIFOR', date '2003-01-01', 'ENTRY_DATE', 'NOT_COMPLETED', 'NON_COMPLIANT', null, null, false),
+  ('00000000-0000-0000-0000-00000000b104', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000206', 'C1', 'PIFOR', date '1999-06-01', 'ENTRY_DATE', 'NOT_COMPLETED', 'NON_COMPLIANT', null, null, false),
+  ('00000000-0000-0000-0000-00000000b105', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000206', 'C2', 'PIFOR', date '2004-01-01', 'ENTRY_DATE', 'NOT_COMPLETED', 'NON_COMPLIANT', null, null, false),
+  ('00000000-0000-0000-0000-00000000b106', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000206', 'C3', 'PIFOR', date '2005-01-01', 'ENTRY_DATE', 'NOT_COMPLETED', 'NON_COMPLIANT', null, null, false),
+  ('00000000-0000-0000-0000-00000000b107', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000207', 'C1', 'PIFOR', date '2006-01-01', 'ENTRY_DATE', 'NOT_COMPLETED', 'NON_COMPLIANT', null, null, false),
+  ('00000000-0000-0000-0000-00000000b108', '00000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-000000000207', 'C2', 'PIFOR', date '2030-06-01', 'ENTRY_DATE', 'NOT_STARTED', 'AT_RISK', null, null, false);

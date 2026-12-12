@@ -21,12 +21,12 @@ export class McpServerFactory {
 
   create(session: InvestigationSession): McpServer {
     const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
-    server.registerTool(
+    if (session.allowsTool('list_views')) server.registerTool(
       'list_views',
       { description: 'List the analytics views with their columns' },
       async () => toCallToolResult(await this.tools.listViews(session)),
     );
-    server.registerTool(
+    if (session.allowsTool('describe_view')) server.registerTool(
       'describe_view',
       {
         description: 'Describe one analytics view: description and columns',
@@ -34,7 +34,7 @@ export class McpServerFactory {
       },
       async ({ name }) => toCallToolResult(await this.tools.describeView(session, name)),
     );
-    server.registerTool(
+    if (session.allowsTool('run_sql')) server.registerTool(
       'run_sql',
       {
         description: 'Run one read-only SELECT over the analytics views',
@@ -42,7 +42,7 @@ export class McpServerFactory {
       },
       async ({ sql }) => toCallToolResult(await this.tools.runSql(session, sql)),
     );
-    server.registerTool(
+    if (session.allowsTool('get_evidence')) server.registerTool(
       'get_evidence',
       {
         description: 'Fetch the rows of an analytics view by id',

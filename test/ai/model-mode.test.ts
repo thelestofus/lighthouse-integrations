@@ -79,7 +79,7 @@ describe('model mode with a fake Codex client', () => {
       capture,
       database.mcpDatabase(capture.logger),
       await redis.connection(capture.logger),
-      { apiKey: API_KEY, codexFactory: fakeFactory, limits: { maxOutputTokens: 500 } },
+      { auth: { apiKey: API_KEY }, codexFactory: fakeFactory, limits: { maxOutputTokens: 500 } },
     );
     app = harness.app;
     await app.listen(0, '127.0.0.1');
@@ -151,6 +151,32 @@ describe('model mode with a fake Codex client', () => {
     expect(capture.raw()).not.toContain(API_KEY);
   });
 
+  it('enforces the published model, proposal and tool permissions', async () => {
+    const policy = { enabled: true, model: 'selected-model', prompt: 'Use plain language', skills: [], tools: ['list_views' as const] };
+    behavior = async () => {
+      return { finalResponse: JSON.stringify({ answer: 'OK', evidence: [] }), usage: null };
+    };
+    const response = await harness.ask('manager.one@example.test', 'manager', 'Remind who has a course due by Friday', policy);
+    expect(response.status).toBe(200);
+    expect(response.body.proposal).toBeUndefined();
+    expect(response.body.dataAsOf).toBeNull();
+    expect(factoryCalls.at(-1)?.threadOptions.model).toBe('selected-model');
+    expect(factoryCalls.at(-1)?.options.config?.mcp_servers).toMatchObject({ lighthouse: { enabled_tools: ['list_views'] } });
+
+    const store = app.get(McpSessionStore);
+    const opened = store.open(person('manager.one@example.test', 'manager'), 'restricted', policy);
+    const client = new Client({ name: 'policy-test', version: '1' });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), {
+        requestInit: { headers: { Authorization: `Bearer ${opened.bearer}` } },
+      }));
+      expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['list_views']);
+    } finally {
+      await client.close();
+      store.close(opened.session);
+    }
+  });
+
   it('gives the agent only PATH, HOME and the OpenAI credential and an isolated workspace', async () => {
     await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
 
@@ -172,6 +198,29 @@ describe('model mode with a fake Codex client', () => {
     expect(workspace?.entries).toEqual([]);
     expect(existsSync(String(workspace?.path))).toBe(false);
     expect(existsSync(String(env.HOME))).toBe(false);
+  });
+
+  it('uses the local Codex session with an isolated workspace and no API key', async () => {
+    behavior = async () => ({ finalResponse: JSON.stringify({ answer: 'ok', evidence: [] }), usage: null });
+    const local = await InvestigationHarness.create(
+      capture,
+      database.mcpDatabase(capture.logger),
+      await redis.connection(capture.logger),
+      { auth: { codexHome: '/test/codex' }, codexFactory: fakeFactory },
+    );
+    try {
+      const response = await local.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+      expect(response.status).toBe(200);
+      expect(response.body.mode).toBe('model');
+      const options = factoryCalls[0]?.options;
+      expect(options?.codexPathOverride).toMatch(/scripts\/local-chatgpt$/);
+      expect(options?.apiKey).toBeUndefined();
+      expect(options?.env?.CODEX_HOME).toBe('/test/codex');
+      expect(Object.keys(options?.env ?? {}).sort()).toEqual(['CODEX_HOME', 'HOME', MCP_BEARER_ENV_VAR, 'PATH']);
+      expect(existsSync(String(options?.env?.HOME))).toBe(false);
+    } finally {
+      await local.close();
+    }
   });
 
   it('accepts the MCP bearer only for its own session and only while it lasts', async () => {
@@ -258,7 +307,7 @@ describe('model mode with a fake Codex client', () => {
       capture,
       database.mcpDatabase(capture.logger),
       await redis.connection(capture.logger),
-      { apiKey: API_KEY, codexFactory: fakeFactory, limits: { timeoutMs: 50 } },
+      { auth: { apiKey: API_KEY }, codexFactory: fakeFactory, limits: { timeoutMs: 50 } },
     );
     behavior = () => new Promise(() => undefined);
 
@@ -271,12 +320,28 @@ describe('model mode with a fake Codex client', () => {
     ]);
   });
 
+  it('ends the stream with an error event carrying 504 when the agent exceeds the time limit', async () => {
+    const timedHarness = await InvestigationHarness.create(
+      capture,
+      database.mcpDatabase(capture.logger),
+      await redis.connection(capture.logger),
+      { auth: { apiKey: API_KEY }, codexFactory: fakeFactory, limits: { timeoutMs: 50 } },
+    );
+    behavior = () => new Promise(() => undefined);
+
+    const response = await timedHarness.askStream('report.a@example.test', 'employee', 'Take forever');
+    await timedHarness.close();
+
+    expect(response.status).toBe(200);
+    expect(String(response.body).trim().split('\n').map((line) => JSON.parse(line))).toEqual([{ type: 'error', status: 504 }]);
+  });
+
   it('fails closed with 429 when Redis is unavailable in model mode', async () => {
     const brokenHarness = await InvestigationHarness.create(
       capture,
       database.mcpDatabase(capture.logger),
       { client: { eval: async () => { throw new Error('down'); } } } as never,
-      { apiKey: API_KEY, codexFactory: fakeFactory },
+      { auth: { apiKey: API_KEY }, codexFactory: fakeFactory },
     );
 
     const response = await brokenHarness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
@@ -291,7 +356,7 @@ describe('model mode with a fake Codex client', () => {
       capture,
       database.mcpDatabase(capture.logger),
       await redis.connection(capture.logger),
-      { apiKey: API_KEY, codexFactory: fakeFactory, limits: { timeoutMs: 50 } },
+      { auth: { apiKey: API_KEY }, codexFactory: fakeFactory, limits: { timeoutMs: 50 } },
     );
     behavior = () => new Promise(() => undefined);
     const timedOut = await timedHarness.ask('report.a@example.test', 'employee', 'Take forever');
@@ -319,7 +384,7 @@ describe('model mode with a fake Codex client', () => {
       capture,
       database.mcpDatabase(capture.logger),
       await redis.connection(capture.logger),
-      { apiKey: API_KEY, codexFactory: fakeFactory, limits: { globalMaxRunning: 1 } },
+      { auth: { apiKey: API_KEY }, codexFactory: fakeFactory, limits: { globalMaxRunning: 1 } },
     );
     let release: () => void = () => undefined;
     behavior = () =>

@@ -29,6 +29,7 @@ create table compliance.import_file (
 create table compliance.calculation_run (
     id uuid primary key,
     scenario_id uuid not null references compliance.scenario (id),
+    reference_date date not null default date '2030-06-01',
     status text not null,
     finished_at timestamptz
 );
@@ -40,6 +41,7 @@ create table compliance.person_result (
     active boolean not null,
     category text not null,
     primary_bu text,
+    bu_supported boolean not null default true,
     manager_person_id uuid references compliance.person (id),
     state text not null
 );
@@ -105,6 +107,32 @@ create table compliance.kpi_result (
     detail text not null
 );
 
+create table compliance.ifcam_sync_run (
+    id uuid primary key,
+    reference_date date not null,
+    status text not null,
+    kept integer not null,
+    added integer not null,
+    removed integer not null,
+    modified_records integer not null,
+    field_changes integer not null,
+    exceptions integer not null,
+    quarantined integer not null,
+    created_at timestamptz not null
+);
+
+create table compliance.ifcam_sync_change (
+    id uuid primary key,
+    sync_run_id uuid not null references compliance.ifcam_sync_run (id),
+    change_order integer not null,
+    external_id text not null,
+    action text not null,
+    field text not null,
+    before_value text not null,
+    after_value text not null,
+    cause text not null
+);
+
 create table compliance.source_record (
     id uuid primary key,
     dataset_type text not null,
@@ -116,7 +144,8 @@ create table learning.course (
     course_id text primary key,
     provider text,
     provider_content_id text,
-    title text not null
+    title text not null,
+    duration_hours numeric(12, 6)
 );
 
 create table learning.training_request (

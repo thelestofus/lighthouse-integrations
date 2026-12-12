@@ -201,6 +201,73 @@ describe('analytics views', () => {
     ]);
   });
 
+  it('scopes every training request, paid or free, to the caller', async () => {
+    expect(await ids(employeeA, 'training_requests')).toEqual(['1', '4']);
+    expect(await ids(managerOne, 'training_requests')).toEqual(['1', '2', '4', '5', '6']);
+    expect(await ids(managerTwo, 'training_requests')).toEqual(['3']);
+    expect(await ids(finance, 'training_requests')).toEqual(['1', '2', '5']);
+    expect(await ids(training, 'training_requests')).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+    expect(await ids(stranger, 'training_requests')).toEqual([]);
+  });
+
+  it('carries the catalogue duration of the course on requests and obligations', async () => {
+    expect(await rows(training, "select id, duration_hours::text as hours from analytics.training_requests where id in ('1', '2', '3') order by id")).toEqual([
+      { id: '1', hours: '1.500000' },
+      { id: '2', hours: null },
+      { id: '3', hours: '0.500000' },
+    ]);
+    expect(await rows(employeeA, 'select course_id, duration_hours::text as hours from analytics.obligations order by course_id')).toEqual([
+      { course_id: 'C1', hours: '0.750000' },
+      { course_id: 'C2', hours: null },
+    ]);
+  });
+
+  it('derives the business unit of the requester and the Finance approval of each request', async () => {
+    const list = await rows(
+      training,
+      'select id, business_unit, paid, approved_by_finance from analytics.training_requests where id in (\'1\', \'4\', \'5\', \'7\') order by id',
+    );
+
+    expect(list).toEqual([
+      { id: '1', business_unit: 'ops', paid: true, approved_by_finance: false },
+      { id: '4', business_unit: 'ops', paid: false, approved_by_finance: false },
+      { id: '5', business_unit: 'ops', paid: true, approved_by_finance: true },
+      { id: '7', business_unit: 'training', paid: false, approved_by_finance: false },
+    ]);
+  });
+
+  it('reproduces the dashboard business unit rows for training only', async () => {
+    const sql =
+      'select bu, people, employee_compliant, employee_total, employee_rate::text as employee_rate, obligation_rate::text as obligation_rate, reference_date::text as reference_date from analytics.business_unit_compliance order by bu';
+
+    expect(await rows(training, sql)).toEqual([
+      { bu: 'finance', people: '1', employee_compliant: '0', employee_total: '0', employee_rate: null, obligation_rate: '90.00', reference_date: '2030-06-01' },
+      { bu: 'ops', people: '5', employee_compliant: '5', employee_total: '8', employee_rate: '62.50', obligation_rate: '82.50', reference_date: '2030-06-01' },
+      { bu: 'training', people: '1', employee_compliant: '0', employee_total: '0', employee_rate: null, obligation_rate: null, reference_date: '2030-06-01' },
+    ]);
+    for (const user of [employeeA, managerOne, finance]) expect(await rows(user, sql)).toEqual([]);
+  });
+
+  it('exposes IFCAM synchronizations and their changes to training only and without personal values', async () => {
+    expect(await ids(training, 'ifcam_syncs')).toEqual([obligationId('c001'), obligationId('c002')]);
+    expect(await ids(training, 'ifcam_sync_changes')).toHaveLength(8);
+    for (const user of [employeeA, managerOne, finance]) {
+      expect(await ids(user, 'ifcam_syncs')).toEqual([]);
+      expect(await ids(user, 'ifcam_sync_changes')).toEqual([]);
+    }
+    const columns = Object.keys((await rows(training, 'select * from analytics.ifcam_sync_changes limit 1'))[0] ?? {});
+    expect(columns).not.toEqual(expect.arrayContaining(['external_id']));
+    expect(columns).not.toEqual(expect.arrayContaining(['before_value']));
+    expect(columns).not.toEqual(expect.arrayContaining(['after_value']));
+  });
+
+  it('never treats a voluntary self-enrolment as a recommendation', async () => {
+    expect(await ids(employeeA, 'recommendations')).not.toContain('AS-5');
+    expect(await ids(managerOne, 'recommendations')).not.toContain('AS-5');
+    expect(await ids(training, 'recommendations')).not.toContain('AS-5');
+    expect(await ids(employeeA, 'obligations')).toEqual([obligationId('b001'), obligationId('b002')]);
+  });
+
   it('refuses the base tables and the scope helpers to the MCP role with 42501', async () => {
     for (const table of ['compliance.person', 'learning.training_request', 'analytics_scope.caller']) {
       await expect(database.pool.query(`select 1 from ${table}`)).rejects.toMatchObject({ code: '42501' });
@@ -212,16 +279,20 @@ describe('analytics views', () => {
 
     expect(views.map((view) => view.name)).toEqual([
       'activities',
+      'business_unit_compliance',
       'certifications',
       'compliance_by_bu',
       'data_freshness',
       'identity_issues',
+      'ifcam_sync_changes',
+      'ifcam_syncs',
       'kpis',
       'obligations',
       'paid_requests',
       'paid_requests_already_completed',
       'people',
       'recommendations',
+      'training_requests',
     ]);
     for (const view of views) {
       expect(view.comment, view.name).toBeTruthy();

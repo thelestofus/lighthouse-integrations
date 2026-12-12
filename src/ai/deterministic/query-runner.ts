@@ -30,7 +30,11 @@ export function evidenceOf(label: string, view: string, rows: Row[]): EvidenceRe
   };
 }
 
-export class QueryRunner {
+export interface RowReader {
+  rows(sql: string): Promise<Row[]>;
+}
+
+export class QueryRunner implements RowReader {
   constructor(
     private readonly tools: InvestigationTools,
     private readonly session: InvestigationSession,

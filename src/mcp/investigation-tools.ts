@@ -99,7 +99,7 @@ export class InvestigationTools {
     work: () => Promise<ToolResult>,
   ): Promise<ToolResult> {
     const elapsedMs = startStopwatch();
-    const result = await this.guarded(session, work);
+    const result = session.allowsTool(tool) ? await this.guarded(session, work) : rejected('Tool disabled for this profile');
     session.record({ tool, outcome: result.outcome, durationMs: elapsedMs(), rows: result.count });
     this.logger.info('tool call finished', {
       operation: 'mcp.tool',

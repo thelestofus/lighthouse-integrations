@@ -1,9 +1,18 @@
 import { BadRequestException } from '@nestjs/common';
+import { rolePolicySchema } from './role-policy.js';
 import { z } from 'zod';
+
+const MAX_HISTORY_TURNS = 6;
+
+const ConversationTurnSchema = z.object({
+  question: z.string().min(1).max(2000),
+  answer: z.string().max(8000),
+});
 
 const InvestigationRequestSchema = z.object({
   question: z.string().trim().min(1).max(2000),
-  conversationId: z.string().min(1).max(100).optional(),
+  policy: rolePolicySchema.optional(),
+  history: z.array(ConversationTurnSchema).max(MAX_HISTORY_TURNS).default([]),
 });
 
 export type InvestigationRequest = z.infer<typeof InvestigationRequestSchema>;

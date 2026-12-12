@@ -3,8 +3,13 @@ import { Codex, type CodexOptions, type RunResult, type ThreadOptions, type Turn
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Role } from '../platform/auth/user-context.js';
+import type { CodexAuth } from '../platform/config/settings.js';
 import { codexConfig, MCP_BEARER_ENV_VAR, threadOptions } from './codex-thread-config.js';
-import { AGENT_INSTRUCTIONS, OUTPUT_SCHEMA } from './agent-instructions.js';
+import { OUTPUT_SCHEMA } from './agent-instructions.js';
+import { buildPrompt } from './agent-prompt.js';
+import type { ConversationTurn } from './investigation.types.js';
 
 export interface CodexThreadLike {
   run(input: string, options?: TurnOptions): Promise<Pick<RunResult, 'finalResponse' | 'usage'>>;
@@ -21,9 +26,13 @@ export const CODEX_FACTORY = Symbol('CODEX_FACTORY');
 export const realCodexFactory: CodexFactory = (options) => new Codex(options);
 
 export interface AgentInput {
+  readonly prompt?: string;
+  readonly tools?: readonly string[];
   readonly question: string;
+  readonly history: readonly ConversationTurn[];
+  readonly role: Role;
   readonly model: string;
-  readonly apiKey: string;
+  readonly auth: CodexAuth;
   readonly mcpUrl: string;
   readonly bearer: string;
   readonly signal: AbortSignal;
@@ -51,13 +60,21 @@ export class CodexAgentRunner {
   }
 
   private async runThread(input: AgentInput, workingDirectory: string, home: string): Promise<AgentRun> {
+    const env: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: home, [MCP_BEARER_ENV_VAR]: input.bearer };
+    const auth = input.auth;
+    const localChatGpt = 'codexHome' in auth;
+    const options: CodexOptions = localChatGpt
+      ? {
+          codexPathOverride: fileURLToPath(new URL('../../scripts/local-chatgpt', import.meta.url)),
+          env: { ...env, CODEX_HOME: auth.codexHome },
+        }
+      : { apiKey: auth.apiKey, env };
     const codex = this.createCodex({
-      apiKey: input.apiKey,
-      env: { PATH: process.env.PATH ?? '', HOME: home, [MCP_BEARER_ENV_VAR]: input.bearer },
-      config: codexConfig(input.mcpUrl),
+      ...options,
+      config: codexConfig(input.mcpUrl, localChatGpt, input.tools),
     });
     const thread = codex.startThread(threadOptions(input.model, workingDirectory));
-    const turn = await thread.run(`${AGENT_INSTRUCTIONS}\n\nQuestion:\n${input.question}`, {
+    const turn = await thread.run(buildPrompt(input), {
       outputSchema: OUTPUT_SCHEMA,
       signal: input.signal,
     });

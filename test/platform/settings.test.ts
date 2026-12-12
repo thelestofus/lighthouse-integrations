@@ -37,6 +37,25 @@ describe('settings', () => {
     });
   });
 
+  it('uses the selected local login even when the shell has an API key', () => {
+    const env = { ...database, HOME: '/test/home', LIGHTHOUSE_AI_LOCAL_CHATGPT: 'true', OPENAI_API_KEY: 'test' };
+    expect(loadSettings(env).ai.auth).toEqual({ codexHome: '/test/home/.codex' });
+    expect(loadSettings({ ...env, CODEX_HOME: '/test/profile' }).ai.auth).toEqual({ codexHome: '/test/profile' });
+  });
+
+  it.each([{ LIGHTHOUSE_ENVIRONMENT: 'staging' }, { NODE_ENV: 'production' }])(
+    'rejects local login outside local development',
+    (env) => expect(() => loadSettings({ ...database, ...env, LIGHTHOUSE_AI_LOCAL_CHATGPT: 'true' })).toThrow('local development'),
+  );
+
+  it('rejects invalid local login configuration', () => {
+    expect(() => loadSettings({ ...database, LIGHTHOUSE_AI_LOCAL_CHATGPT: 'yes' })).toThrow('true or false');
+  });
+
+  it.each(['OPENAI_API_KEY', 'CODEX_API_KEY'])('uses %s when local login is disabled', (key) => {
+    expect(loadSettings({ ...database, [key]: 'test', LIGHTHOUSE_AI_LOCAL_CHATGPT: 'false' }).ai.auth).toEqual({ apiKey: 'test' });
+  });
+
   it('reads the overrides from the environment', () => {
     const settings = loadSettings({
       ...database,

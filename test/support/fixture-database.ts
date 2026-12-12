@@ -10,7 +10,10 @@ import { TEST_SETTINGS } from './test-app.js';
 const DEFAULT_FIXTURE = 'analytics-fixture.sql';
 const SOURCE_SCHEMAS = 'source-schemas.sql';
 const ANALYTICS_SEED = 'analytics-seed.sql';
-const VIEWS = new URL('../../db/analytics/V1__views.sql', import.meta.url);
+const VIEWS = [
+  new URL('../../db/analytics/V1__views.sql', import.meta.url),
+  new URL('../../db/analytics/V2__assistant_views.sql', import.meta.url),
+];
 
 function fixtureUrl(name: string): URL {
   return new URL(`../fixtures/${name}`, import.meta.url);
@@ -26,8 +29,13 @@ export class FixtureDatabase {
     return FixtureDatabase.create([fixtureUrl(fixtureName)]);
   }
 
-  static async startWithViews(): Promise<FixtureDatabase> {
-    return FixtureDatabase.create([fixtureUrl(SOURCE_SCHEMAS), fixtureUrl(ANALYTICS_SEED), VIEWS]);
+  static async startWithViews(extraFixtures: string[] = []): Promise<FixtureDatabase> {
+    return FixtureDatabase.create([
+      fixtureUrl(SOURCE_SCHEMAS),
+      fixtureUrl(ANALYTICS_SEED),
+      ...VIEWS,
+      ...extraFixtures.map(fixtureUrl),
+    ]);
   }
 
   private static async create(scripts: URL[]): Promise<FixtureDatabase> {
