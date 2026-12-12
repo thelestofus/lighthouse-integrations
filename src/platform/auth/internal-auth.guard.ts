@@ -29,6 +29,7 @@ export class InternalAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     try {
       request.userContext = await this.authenticate(request);
+      request.userToken = this.bearerToken(request, 'x-user-authorization');
       return true;
     } catch (error) {
       if (error instanceof UnauthorizedException || error instanceof ForbiddenException) {

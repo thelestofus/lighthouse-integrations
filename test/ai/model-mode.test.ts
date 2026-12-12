@@ -291,6 +291,26 @@ describe('model mode with a fake Codex client', () => {
     });
   });
 
+  it('returns up to three trimmed follow-up questions without the question just asked', async () => {
+    behavior = async () => ({
+      finalResponse: JSON.stringify({
+        answer: 'ok',
+        evidence: [],
+        followUps: ['  Which of them are free? ', 'How many obligations do I have?', '', 'Which of them are free?', 'Who recommended C00221?', 'When is CA due?', 'Extra one'],
+      }),
+      usage: null,
+    });
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    expect(response.status).toBe(200);
+    expect(response.body.followUps).toEqual(['Which of them are free?', 'Who recommended C00221?', 'When is CA due?']);
+  });
+
+  it('omits follow-up questions when the model gives none', async () => {
+    behavior = async () => ({ finalResponse: JSON.stringify({ answer: 'ok', evidence: [], followUps: [] }), usage: null });
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    expect(response.body).not.toHaveProperty('followUps');
+  });
+
   it('answers 502 and logs failed when the model output is not the required JSON', async () => {
     behavior = async () => ({ finalResponse: 'not json', usage: null });
 

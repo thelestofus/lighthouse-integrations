@@ -27,7 +27,7 @@ export class McpSessionStore {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  open(user: UserContext, investigationId: string, policy?: RolePolicy): OpenedSession {
+  open(user: UserContext, investigationId: string, policy?: RolePolicy, userToken?: string): OpenedSession {
     this.evictExpired();
     const bearer = randomBytes(TOKEN_BYTES).toString('base64url');
     const session = new InvestigationSession(
@@ -36,6 +36,7 @@ export class McpSessionStore {
       this.clock.now().getTime() + SESSION_TTL_MS,
       this.settings.ai.limits.maxToolCalls,
       policy,
+      userToken,
     );
     this.sessions.set(fingerprint(bearer), session);
     return { session, bearer };

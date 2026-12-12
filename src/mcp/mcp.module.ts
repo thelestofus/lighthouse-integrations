@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { ActionTools } from './action-tools.js';
 import { InvestigationTools } from './investigation-tools.js';
+import { LearningClient } from './learning-client.js';
 import { McpBearerGuard } from './mcp-bearer.guard.js';
 import { McpController } from './mcp.controller.js';
 import { McpDatabase } from './mcp-database.js';
@@ -19,6 +21,8 @@ import { SqlGuard } from './sql-guard.js';
     McpSessionStore,
     McpBearerGuard,
     InvestigationTools,
+    LearningClient,
+    ActionTools,
     McpServerFactory,
   ],
   exports: [McpSessionStore, InvestigationTools, ScopedQueryExecutor, SqlGuard, SchemaCatalog],

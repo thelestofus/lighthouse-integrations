@@ -24,7 +24,16 @@ export class InvestigationSession {
     readonly expiresAt: number,
     private maxToolCalls: number,
     readonly policy?: RolePolicy,
+    private readonly userToken?: string,
   ) {}
+
+  allowsAction(tool: string): boolean {
+    return this.userToken !== undefined && this.policy !== undefined && this.policy.tools.some((name) => name === tool);
+  }
+
+  actionToken(): string | undefined {
+    return this.isOpen ? this.userToken : undefined;
+  }
 
   allowsTool(tool: string): boolean {
     return this.policy === undefined || this.policy.tools.some((name) => name === tool);

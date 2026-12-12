@@ -222,6 +222,18 @@ describe('analytics views', () => {
     ]);
   });
 
+  it('lists the catalogue with what the person asking can do with each course', async () => {
+    expect(await rows(employeeA, 'select id, can_self_enrol, needs_request, mandatory_for_me, my_assignment_type from analytics.courses order by id')).toEqual([
+      { id: 'C1', can_self_enrol: false, needs_request: false, mandatory_for_me: true, my_assignment_type: null },
+      { id: 'CA', can_self_enrol: false, needs_request: false, mandatory_for_me: false, my_assignment_type: 'RECOMMENDED' },
+      { id: 'CB', can_self_enrol: false, needs_request: false, mandatory_for_me: false, my_assignment_type: 'VOLUNTARY' },
+      { id: 'CC', can_self_enrol: true, needs_request: false, mandatory_for_me: false, my_assignment_type: null },
+      { id: 'CD', can_self_enrol: false, needs_request: false, mandatory_for_me: false, my_assignment_type: 'MANDATORY' },
+      { id: 'CE', can_self_enrol: false, needs_request: true, mandatory_for_me: false, my_assignment_type: null },
+    ]);
+    expect(await rows(finance, 'select id from analytics.courses')).toEqual([]);
+  });
+
   it('derives the business unit of the requester and the Finance approval of each request', async () => {
     const list = await rows(
       training,
@@ -282,6 +294,7 @@ describe('analytics views', () => {
       'business_unit_compliance',
       'certifications',
       'compliance_by_bu',
+      'courses',
       'data_freshness',
       'identity_issues',
       'ifcam_sync_changes',

@@ -16,7 +16,17 @@ const ModelOutput = z.object({
       sourceRefs: z.array(z.string()),
     }),
   ),
+  followUps: z.array(z.string()).optional(),
 });
+
+const MAX_FOLLOW_UPS = 3;
+const MAX_FOLLOW_UP_LENGTH = 120;
+
+function followUpsOf(items: readonly string[] | undefined, question: string): string[] {
+  const asked = question.trim().toLowerCase();
+  const kept = (items ?? []).map((item) => item.trim()).filter((item) => item.length > 0 && item.length <= MAX_FOLLOW_UP_LENGTH && item.toLowerCase() !== asked);
+  return [...new Set(kept)].slice(0, MAX_FOLLOW_UPS);
+}
 
 function rowIdCount(items: EvidenceRef[]): number {
   return items.reduce((total, item) => total + item.rowIds.length, 0);
@@ -68,7 +78,8 @@ export class ModelAnswerer implements InvestigationAnswerer {
     const proposal = context.session.policy?.skills.length === 0 || !context.session.allowsTool('run_sql')
       ? undefined
       : await this.proposals.build(context);
-    return { answer: parsed.answer, evidence, usage: run.usage, ...(proposal === undefined ? {} : { proposal }) };
+    const followUps = followUpsOf(parsed.followUps, context.question);
+    return { answer: parsed.answer, evidence, usage: run.usage, ...(followUps.length > 0 ? { followUps } : {}), ...(proposal === undefined ? {} : { proposal }) };
   }
 
   private confirmed(context: AnswerContext, claimed: EvidenceRef[]): EvidenceRef[] {
@@ -81,7 +92,7 @@ export class ModelAnswerer implements InvestigationAnswerer {
     return evidence;
   }
 
-  private parse(finalResponse: string): Pick<Answer, 'answer' | 'evidence'> {
+  private parse(finalResponse: string): Pick<Answer, 'answer' | 'evidence' | 'followUps'> {
     try {
       return ModelOutput.parse(JSON.parse(finalResponse));
     } catch {

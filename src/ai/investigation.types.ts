@@ -95,6 +95,7 @@ export interface Answer {
   readonly answer: string;
   readonly evidence: EvidenceRef[];
   readonly usage: TokenUsage | null;
+  readonly followUps?: readonly string[];
   readonly proposal?: Proposal;
   readonly refused?: boolean;
 }
@@ -125,5 +126,6 @@ export interface InvestigationResponse {
   readonly dataAsOf: string | null;
   readonly toolCalls: readonly ToolCallRecord[];
   readonly usage: TokenUsage | null;
+  readonly followUps?: readonly string[];
   readonly proposal?: Proposal;
 }

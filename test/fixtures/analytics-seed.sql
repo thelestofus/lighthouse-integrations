@@ -85,13 +85,13 @@ insert into compliance.kpi_result (id, run_id, kpi, scope_type, scope_key, value
   ('00000000-0000-0000-0000-00000000a302', '00000000-0000-0000-0000-000000000aa1', 'COMPLIANCE_RATE', 'BU', 'finance', 90, '{"obligation":{"numerator":9,"denominator":10}}'),
   ('00000000-0000-0000-0000-00000000a303', '00000000-0000-0000-0000-000000000aa1', 'TOTAL_TRAINING_HOURS', 'COMPANY', 'ALL', 6.5, '{}');
 
-insert into learning.course (course_id, provider, provider_content_id, title, duration_hours) values
-  ('CA', 'IFCAM', 'X-ADV', 'Safety advanced', 1.5),
-  ('CB', 'IFCAM', 'X-ETH', 'Ethics advanced', null),
-  ('CC', 'IFCAM', 'X-PRV', 'Privacy advanced', 0.5),
-  ('CD', 'IFCAM', 'X-FREE', 'Free webinar', null),
-  ('CE', 'IFCAM', 'X-DONE', 'Security advanced', 2),
-  ('C1', null, null, 'Safety basics', 0.75);
+insert into learning.course (course_id, provider, provider_content_id, title, duration_hours, cost_eur, active) values
+  ('CA', 'IFCAM', 'X-ADV', 'Safety advanced', 1.5, 0, true),
+  ('CB', 'IFCAM', 'X-ETH', 'Ethics advanced', null, 0, true),
+  ('CC', 'IFCAM', 'X-PRV', 'Privacy advanced', 0.5, 0, true),
+  ('CD', 'IFCAM', 'X-FREE', 'Free webinar', null, 0, true),
+  ('CE', 'IFCAM', 'X-DONE', 'Security advanced', 2, 450, true),
+  ('C1', null, null, 'Safety basics', 0.75, 0, false);
 
 insert into learning.training_request (request_id, requester_person_id, course_id, request_date, cost_eur, state, stage, updated_at, version) values
   ('1', '00000000-0000-0000-0000-000000000201', 'CA', date '2030-05-01', 100.00, 'PENDING', 'FINANCE', timestamptz '2030-06-01 08:00:00+00', 3),
