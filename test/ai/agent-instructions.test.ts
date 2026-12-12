@@ -14,6 +14,11 @@ describe('AGENT_INSTRUCTIONS', () => {
     expect(AGENT_INSTRUCTIONS).toContain('Write states, stages and decisions as the stored uppercase codes');
     expect(AGENT_INSTRUCTIONS).toContain('Write dates as YYYY-MM-DD');
     expect(AGENT_INSTRUCTIONS).toContain('Show at most 10 rows in a table.');
+    expect(AGENT_INSTRUCTIONS).toContain('Do not stop at the first number.');
+    expect(AGENT_INSTRUCTIONS).toContain('add a "### " section with two to four "-" bullets on what stands out');
+    expect(AGENT_INSTRUCTIONS).toContain('End with a "### " section of one or two "-" bullets with the next step');
+    expect(AGENT_INSTRUCTIONS).toContain('Do not write the data date.');
+    expect(AGENT_INSTRUCTIONS).toContain('| Request | Person | Course | Requested | Days waiting | Cost |');
     expect(AGENT_INSTRUCTIONS.indexOf('Reply with the JSON object')).toBeLessThan(AGENT_INSTRUCTIONS.indexOf('Formatting of the answer field.'));
   });
 });
