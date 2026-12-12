@@ -1,4 +1,6 @@
 import type { InvestigationSession, ToolCallRecord } from '../mcp/investigation-session.js';
+import type { ModelTier, ReasoningEffort } from '../platform/config/model-routes.js';
+import type { ActionToolName } from './role-policy.js';
 
 export type InvestigationMode = 'model' | 'deterministic';
 
@@ -11,7 +13,23 @@ export interface EvidenceRef {
 
 export interface TokenUsage {
   readonly inputTokens: number;
+  readonly cachedInputTokens: number;
   readonly outputTokens: number;
+  readonly reasoningOutputTokens: number;
+}
+
+export type RouteTier = 'deterministic' | ModelTier;
+
+export interface InvestigationRoute {
+  readonly tier: RouteTier;
+  readonly model: string | null;
+  readonly effort: ReasoningEffort | null;
+  readonly reasons: readonly string[];
+}
+
+export interface ModelSelection {
+  readonly model: string;
+  readonly effort?: ReasoningEffort;
 }
 
 export interface ReminderCourse {
@@ -67,25 +85,52 @@ export interface PaidRequestReviewProposal {
   readonly canDecide: boolean;
 }
 
+export type DecisionStage = 'MANAGER' | 'TRAINING' | 'FINANCE';
+
+export interface RequestDecisionTarget {
+  readonly requestId: string;
+  readonly personName: string;
+  readonly courseTitle: string;
+  readonly costEur: number;
+  readonly stage: string;
+  readonly version: number;
+}
+
+export interface RequestDecisionsProposal {
+  readonly type: 'REQUEST_DECISIONS';
+  readonly stage: DecisionStage;
+  readonly requests: RequestDecisionTarget[];
+}
+
 export type Proposal =
   | ReminderProposal
   | AcceptRecommendationsProposal
   | CertificationReviewProposal
-  | PaidRequestReviewProposal;
+  | PaidRequestReviewProposal
+  | RequestDecisionsProposal;
 
 export interface Answer {
   readonly answer: string;
   readonly evidence: EvidenceRef[];
   readonly usage: TokenUsage | null;
+  readonly followUps?: readonly string[];
   readonly proposal?: Proposal;
   readonly refused?: boolean;
 }
 
+export interface ConversationTurn {
+  readonly question: string;
+  readonly answer: string;
+}
+
 export interface AnswerContext {
   readonly question: string;
+  readonly history: readonly ConversationTurn[];
   readonly session: InvestigationSession;
   readonly bearer: string;
   readonly signal: AbortSignal;
+  readonly actionTools: readonly ActionToolName[];
+  readonly model?: ModelSelection;
 }
 
 export interface InvestigationAnswerer {
@@ -101,5 +146,7 @@ export interface InvestigationResponse {
   readonly dataAsOf: string | null;
   readonly toolCalls: readonly ToolCallRecord[];
   readonly usage: TokenUsage | null;
+  readonly route?: InvestigationRoute;
+  readonly followUps?: readonly string[];
   readonly proposal?: Proposal;
 }

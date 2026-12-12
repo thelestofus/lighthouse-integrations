@@ -20,9 +20,20 @@ export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set([
   'model',
   'toolCalls',
   'droppedEvidence',
+  'tier',
+  'effort',
   'inputTokens',
+  'cachedInputTokens',
   'outputTokens',
+  'reasoningOutputTokens',
   'investigationId',
+  'language',
+  'sizeBytes',
+  'inputCharacters',
+  'optionCount',
+  'action',
+  'kind',
+  'attempts',
 ]);
 
 const EMAIL_PATTERN = /[^\s@"'<>]+@[^\s@"'<>]+/g;

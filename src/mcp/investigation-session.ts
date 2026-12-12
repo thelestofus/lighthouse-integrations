@@ -1,3 +1,4 @@
+import type { RolePolicy } from '../ai/role-policy.js';
 import type { UserContext } from '../platform/auth/user-context.js';
 import { ReturnedEvidence } from './returned-evidence.js';
 
@@ -12,6 +13,7 @@ export interface ToolCallRecord {
 
 export class InvestigationSession {
   private readonly records: ToolCallRecord[] = [];
+  private readonly listeners: ((call: ToolCallRecord) => void)[] = [];
   private reservedToolCalls = 0;
   private open = true;
   readonly returnedEvidence = new ReturnedEvidence();
@@ -21,7 +23,21 @@ export class InvestigationSession {
     readonly user: UserContext,
     readonly expiresAt: number,
     private maxToolCalls: number,
+    readonly policy?: RolePolicy,
+    private readonly userToken?: string,
   ) {}
+
+  allowsAction(tool: string): boolean {
+    return this.userToken !== undefined && this.policy !== undefined && this.policy.tools.some((name) => name === tool);
+  }
+
+  actionToken(): string | undefined {
+    return this.isOpen ? this.userToken : undefined;
+  }
+
+  allowsTool(tool: string): boolean {
+    return this.policy === undefined || this.policy.tools.some((name) => name === tool);
+  }
 
   get toolCalls(): readonly ToolCallRecord[] {
     return this.records;
@@ -47,5 +63,10 @@ export class InvestigationSession {
 
   record(call: ToolCallRecord): void {
     this.records.push(call);
+    for (const listener of this.listeners) listener(call);
+  }
+
+  onRecord(listener: (call: ToolCallRecord) => void): void {
+    this.listeners.push(listener);
   }
 }

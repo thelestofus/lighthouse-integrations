@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { createRemoteJWKSet } from 'jose';
 import { SETTINGS, type Settings } from '../config/settings.js';
-import { InternalAuthGuard } from './internal-auth.guard.js';
+import { InternalAuthGuard, ServiceAuthGuard } from './internal-auth.guard.js';
 import { JWT_KEY_SOURCE, TokenVerifier } from './token-verifier.js';
 import { UserContextFactory } from './user-context.factory.js';
 
@@ -15,7 +15,8 @@ import { UserContextFactory } from './user-context.factory.js';
     TokenVerifier,
     UserContextFactory,
     InternalAuthGuard,
+    ServiceAuthGuard,
   ],
-  exports: [InternalAuthGuard, TokenVerifier, UserContextFactory],
+  exports: [InternalAuthGuard, ServiceAuthGuard, TokenVerifier, UserContextFactory],
 })
 export class AuthModule {}

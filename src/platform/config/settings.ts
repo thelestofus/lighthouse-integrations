@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseModelRoutes, type ModelRoutes } from './model-routes.js';
 
 export const SETTINGS = Symbol('SETTINGS');
 
@@ -25,11 +28,55 @@ export interface AiLimits {
   readonly maxOutputTokens: number;
 }
 
+export type CodexAuth = { apiKey: string } | { codexHome: string };
+
 export interface AiSettings {
   readonly model: string;
-  readonly apiKey?: string;
+  readonly routes: ModelRoutes;
+  readonly auth?: CodexAuth;
   readonly mcpUrl: string;
+  readonly learningUrl?: string;
+  readonly complianceUrl?: string;
   readonly limits: AiLimits;
+}
+
+export interface VoiceLimits {
+  readonly userMaxPerWindow: number;
+  readonly speechUserMaxPerWindow: number;
+  readonly intentUserMaxPerWindow: number;
+  readonly windowSeconds: number;
+}
+
+export interface SpeechSettings {
+  readonly model: string;
+  readonly voice: string;
+}
+
+export interface IntentSettings {
+  readonly model: string;
+  readonly timeoutMs: number;
+}
+
+export interface VoiceSettings {
+  readonly apiKey?: string;
+  readonly model: string;
+  readonly speech: SpeechSettings;
+  readonly intent: IntentSettings;
+  readonly baseUrl: string;
+  readonly timeoutMs: number;
+  readonly limits: VoiceLimits;
+}
+
+export interface InsightLimits {
+  readonly userMaxPerWindow: number;
+  readonly windowSeconds: number;
+}
+
+export interface InsightSettings {
+  readonly apiKey?: string;
+  readonly baseUrl: string;
+  readonly timeoutMs: number;
+  readonly limits: InsightLimits;
 }
 
 export interface Settings {
@@ -42,10 +89,17 @@ export interface Settings {
   readonly mcpDatabasePassword: string;
   readonly redis: RedisSettings;
   readonly ai: AiSettings;
+  readonly voice: VoiceSettings;
+  readonly insights: InsightSettings;
 }
 
 const DEFAULT_ISSUER = 'http://localhost:8180/realms/lighthouse';
 const DEFAULT_MODEL = 'gpt-6.2-sol';
+const DEFAULT_VOICE_MODEL = 'gpt-4o-mini-transcribe';
+const DEFAULT_SPEECH_MODEL = 'gpt-4o-mini-tts';
+const DEFAULT_SPEECH_VOICE = 'coral';
+const DEFAULT_INTENT_MODEL = 'gpt-4.1-mini';
+const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];
@@ -55,9 +109,13 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
   return value;
 }
 
-function secret(env: NodeJS.ProcessEnv, name: string): string {
+function optionalSecret(env: NodeJS.ProcessEnv, name: string): string | undefined {
   const file = env[`${name}_FILE`];
-  const value = file ? readFileSync(file, 'utf8').trim() : env[name];
+  return (file ? readFileSync(file, 'utf8').trim() : env[name]) || undefined;
+}
+
+function secret(env: NodeJS.ProcessEnv, name: string): string {
+  const value = optionalSecret(env, name);
   if (!value) {
     throw new Error(`Missing required environment variable ${name} or ${name}_FILE`);
   }
@@ -114,12 +172,40 @@ function loadRedis(env: NodeJS.ProcessEnv): RedisSettings {
   };
 }
 
+function codexAuth(env: NodeJS.ProcessEnv): CodexAuth | undefined {
+  switch (env.LIGHTHOUSE_AI_LOCAL_CHATGPT) {
+    case 'true':
+      if ((env.LIGHTHOUSE_ENVIRONMENT ?? 'local') !== 'local' || env.NODE_ENV === 'production') {
+        throw new Error('LIGHTHOUSE_AI_LOCAL_CHATGPT requires a local development environment');
+      }
+      return { codexHome: resolve(env.CODEX_HOME || join(env.HOME || homedir(), '.codex')) };
+    case undefined:
+    case 'false': {
+      const apiKey = env.OPENAI_API_KEY || env.CODEX_API_KEY;
+      return apiKey ? { apiKey } : undefined;
+    }
+    default:
+      throw new Error('LIGHTHOUSE_AI_LOCAL_CHATGPT must be true or false');
+  }
+}
+
+function serviceUrl(name: string, value: string): string {
+  const url = new URL(value);
+  if (!isSafeMcpUrl(url)) {
+    throw new Error(`${name} must be https or point to a loopback host`);
+  }
+  return url.origin;
+}
+
 function loadAi(env: NodeJS.ProcessEnv, port: number): AiSettings {
-  const apiKey = env.OPENAI_API_KEY || env.CODEX_API_KEY;
+  const auth = codexAuth(env);
   return {
     model: env.LIGHTHOUSE_AI_MODEL ?? DEFAULT_MODEL,
-    ...(apiKey ? { apiKey } : {}),
+    routes: parseModelRoutes(env.LIGHTHOUSE_AI_ROUTES),
+    ...(auth ? { auth } : {}),
     mcpUrl: mcpUrl(env.LIGHTHOUSE_AI_MCP_URL ?? `http://127.0.0.1:${port}/internal/mcp`),
+    ...(env.LIGHTHOUSE_LEARNING_URL ? { learningUrl: serviceUrl('LIGHTHOUSE_LEARNING_URL', env.LIGHTHOUSE_LEARNING_URL) } : {}),
+    ...(env.LIGHTHOUSE_COMPLIANCE_URL ? { complianceUrl: serviceUrl('LIGHTHOUSE_COMPLIANCE_URL', env.LIGHTHOUSE_COMPLIANCE_URL) } : {}),
     limits: {
       userMaxPerWindow: integer(env, 'LIGHTHOUSE_AI_USER_MAX_PER_WINDOW', 10),
       windowSeconds: integer(env, 'LIGHTHOUSE_AI_WINDOW_SECONDS', 600),
@@ -128,6 +214,50 @@ function loadAi(env: NodeJS.ProcessEnv, port: number): AiSettings {
       timeoutMs: integer(env, 'LIGHTHOUSE_AI_TIMEOUT_MS', 60000),
       maxToolCalls: integer(env, 'LIGHTHOUSE_AI_MAX_TOOL_CALLS', 12),
       maxOutputTokens: integer(env, 'LIGHTHOUSE_AI_MAX_OUTPUT_TOKENS', 20000),
+    },
+  };
+}
+
+function providerBaseUrl(value: string, variable: string): string {
+  if (!isSafeMcpUrl(new URL(value))) {
+    throw new Error(`${variable} must be https or point to a loopback host`);
+  }
+  return value.replace(/\/+$/, '');
+}
+
+function loadVoice(env: NodeJS.ProcessEnv): VoiceSettings {
+  const apiKey = optionalSecret(env, 'LIGHTHOUSE_VOICE_API_KEY');
+  return {
+    ...(apiKey ? { apiKey } : {}),
+    model: env.LIGHTHOUSE_VOICE_MODEL || DEFAULT_VOICE_MODEL,
+    speech: {
+      model: env.LIGHTHOUSE_VOICE_SPEECH_MODEL || DEFAULT_SPEECH_MODEL,
+      voice: env.LIGHTHOUSE_VOICE_SPEECH_VOICE || DEFAULT_SPEECH_VOICE,
+    },
+    intent: {
+      model: env.LIGHTHOUSE_VOICE_INTENT_MODEL || DEFAULT_INTENT_MODEL,
+      timeoutMs: integer(env, 'LIGHTHOUSE_VOICE_INTENT_TIMEOUT_MS', 6000),
+    },
+    baseUrl: providerBaseUrl(env.LIGHTHOUSE_VOICE_BASE_URL || DEFAULT_OPENAI_BASE_URL, 'LIGHTHOUSE_VOICE_BASE_URL'),
+    timeoutMs: integer(env, 'LIGHTHOUSE_VOICE_TIMEOUT_MS', 15000),
+    limits: {
+      userMaxPerWindow: integer(env, 'LIGHTHOUSE_VOICE_USER_MAX_PER_WINDOW', 30),
+      speechUserMaxPerWindow: integer(env, 'LIGHTHOUSE_VOICE_SPEECH_USER_MAX_PER_WINDOW', 60),
+      intentUserMaxPerWindow: integer(env, 'LIGHTHOUSE_VOICE_INTENT_USER_MAX_PER_WINDOW', 120),
+      windowSeconds: integer(env, 'LIGHTHOUSE_VOICE_WINDOW_SECONDS', 60),
+    },
+  };
+}
+
+function loadInsights(env: NodeJS.ProcessEnv): InsightSettings {
+  const apiKey = optionalSecret(env, 'LIGHTHOUSE_INSIGHTS_API_KEY');
+  return {
+    ...(apiKey ? { apiKey } : {}),
+    baseUrl: providerBaseUrl(env.LIGHTHOUSE_INSIGHTS_BASE_URL || DEFAULT_OPENAI_BASE_URL, 'LIGHTHOUSE_INSIGHTS_BASE_URL'),
+    timeoutMs: integer(env, 'LIGHTHOUSE_INSIGHTS_TIMEOUT_MS', 30000),
+    limits: {
+      userMaxPerWindow: integer(env, 'LIGHTHOUSE_INSIGHTS_USER_MAX_PER_WINDOW', 40),
+      windowSeconds: integer(env, 'LIGHTHOUSE_INSIGHTS_WINDOW_SECONDS', 60),
     },
   };
 }
@@ -146,5 +276,7 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     mcpDatabasePassword: secret(env, 'LIGHTHOUSE_MCP_DB_PASSWORD'),
     redis: loadRedis(env),
     ai: loadAi(env, port),
+    voice: loadVoice(env),
+    insights: loadInsights(env),
   };
 }

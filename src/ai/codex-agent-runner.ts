@@ -1,10 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Codex, type CodexOptions, type RunResult, type ThreadOptions, type TurnOptions } from '@openai/codex-sdk';
+import { Codex, type CodexOptions, type RunResult, type ThreadOptions, type TurnOptions, type Usage } from '@openai/codex-sdk';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { CodexAuth } from '../platform/config/settings.js';
+import { OUTPUT_SCHEMA } from './agent-instructions.js';
 import { codexConfig, MCP_BEARER_ENV_VAR, threadOptions } from './codex-thread-config.js';
-import { AGENT_INSTRUCTIONS, OUTPUT_SCHEMA } from './agent-instructions.js';
+import type { ModelSelection, TokenUsage } from './investigation.types.js';
 
 export interface CodexThreadLike {
   run(input: string, options?: TurnOptions): Promise<Pick<RunResult, 'finalResponse' | 'usage'>>;
@@ -21,9 +24,10 @@ export const CODEX_FACTORY = Symbol('CODEX_FACTORY');
 export const realCodexFactory: CodexFactory = (options) => new Codex(options);
 
 export interface AgentInput {
-  readonly question: string;
-  readonly model: string;
-  readonly apiKey: string;
+  readonly prompt: string;
+  readonly tools?: readonly string[];
+  readonly model: ModelSelection;
+  readonly auth: CodexAuth;
   readonly mcpUrl: string;
   readonly bearer: string;
   readonly signal: AbortSignal;
@@ -31,7 +35,18 @@ export interface AgentInput {
 
 export interface AgentRun {
   readonly finalResponse: string;
-  readonly usage: { readonly inputTokens: number; readonly outputTokens: number } | null;
+  readonly usage: TokenUsage | null;
+}
+
+function usageOf(usage: Usage | null): TokenUsage | null {
+  return usage === null
+    ? null
+    : {
+        inputTokens: usage.input_tokens,
+        cachedInputTokens: usage.cached_input_tokens,
+        outputTokens: usage.output_tokens,
+        reasoningOutputTokens: usage.reasoning_output_tokens,
+      };
 }
 
 @Injectable()
@@ -51,22 +66,24 @@ export class CodexAgentRunner {
   }
 
   private async runThread(input: AgentInput, workingDirectory: string, home: string): Promise<AgentRun> {
+    const env: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: home, [MCP_BEARER_ENV_VAR]: input.bearer };
+    const auth = input.auth;
+    const localChatGpt = 'codexHome' in auth;
+    const options: CodexOptions = localChatGpt
+      ? {
+          codexPathOverride: fileURLToPath(new URL('../../scripts/local-chatgpt', import.meta.url)),
+          env: { ...env, CODEX_HOME: auth.codexHome },
+        }
+      : { apiKey: auth.apiKey, env };
     const codex = this.createCodex({
-      apiKey: input.apiKey,
-      env: { PATH: process.env.PATH ?? '', HOME: home, [MCP_BEARER_ENV_VAR]: input.bearer },
-      config: codexConfig(input.mcpUrl),
+      ...options,
+      config: codexConfig(input.mcpUrl, localChatGpt, input.tools),
     });
-    const thread = codex.startThread(threadOptions(input.model, workingDirectory));
-    const turn = await thread.run(`${AGENT_INSTRUCTIONS}\n\nQuestion:\n${input.question}`, {
+    const thread = codex.startThread(threadOptions(input.model.model, workingDirectory, input.model.effort));
+    const turn = await thread.run(input.prompt, {
       outputSchema: OUTPUT_SCHEMA,
       signal: input.signal,
     });
-    return {
-      finalResponse: turn.finalResponse,
-      usage:
-        turn.usage === null
-          ? null
-          : { inputTokens: turn.usage.input_tokens, outputTokens: turn.usage.output_tokens },
-    };
+    return { finalResponse: turn.finalResponse, usage: usageOf(turn.usage) };
   }
 }

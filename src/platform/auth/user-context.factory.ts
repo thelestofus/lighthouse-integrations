@@ -20,6 +20,7 @@ export class UserContextFactory {
 
   private singleRole(claims: UserClaims): Role {
     const granted = Array.isArray(claims.realm_access?.roles) ? claims.realm_access.roles : [];
+    if (granted.includes('admin')) throw new ForbiddenException('Administrators cannot run investigations');
     const matching = ROLES.filter((role) => granted.includes(role));
     const [role] = matching;
     if (role === undefined || matching.length !== 1) {

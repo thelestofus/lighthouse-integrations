@@ -1,3 +1,4 @@
+import type { RolePolicy } from '../ai/role-policy.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { UserContext } from '../platform/auth/user-context.js';
@@ -26,7 +27,7 @@ export class McpSessionStore {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  open(user: UserContext, investigationId: string): OpenedSession {
+  open(user: UserContext, investigationId: string, policy?: RolePolicy, userToken?: string): OpenedSession {
     this.evictExpired();
     const bearer = randomBytes(TOKEN_BYTES).toString('base64url');
     const session = new InvestigationSession(
@@ -34,6 +35,8 @@ export class McpSessionStore {
       user,
       this.clock.now().getTime() + SESSION_TTL_MS,
       this.settings.ai.limits.maxToolCalls,
+      policy,
+      userToken,
     );
     this.sessions.set(fingerprint(bearer), session);
     return { session, bearer };

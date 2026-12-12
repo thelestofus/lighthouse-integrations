@@ -17,6 +17,39 @@ const ALLOWED_CLIENT = 'lighthouse-learning';
 const ACCESS_TOKEN_TYPE = 'Bearer';
 const BEARER = /^Bearer\s+(\S+)$/i;
 
+function bearerToken(request: Request, header: string): string {
+  const token = BEARER.exec(request.header(header) ?? '')?.[1];
+  if (token === undefined) {
+    throw new UnauthorizedException(`Missing bearer token in ${header}`);
+  }
+  return token;
+}
+
+async function verifyService(verifier: TokenVerifier, request: Request): Promise<void> {
+  const serviceClaims = await verifier.verify(bearerToken(request, 'authorization'), SERVICE_AUDIENCE);
+  if (serviceClaims.azp !== ALLOWED_CLIENT) {
+    throw new ForbiddenException('Client is not allowed');
+  }
+}
+
+async function guarded<T>(logger: StructuredLogger, check: () => Promise<T>): Promise<T> {
+  try {
+    return await check();
+  } catch (error) {
+    if (error instanceof UnauthorizedException || error instanceof ForbiddenException) {
+      logger.warn('request denied', {
+        operation:
+          error instanceof UnauthorizedException
+            ? 'security.authentication'
+            : 'security.authorization',
+        outcome: 'denied',
+        reason: error instanceof UnauthorizedException ? 'unauthenticated' : 'forbidden',
+      });
+    }
+    throw error;
+  }
+}
+
 @Injectable()
 export class InternalAuthGuard implements CanActivate {
   constructor(
@@ -25,51 +58,31 @@ export class InternalAuthGuard implements CanActivate {
     private readonly logger: StructuredLogger,
   ) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    try {
-      request.userContext = await this.authenticate(request);
+    return guarded(this.logger, async () => {
+      await verifyService(this.verifier, request);
+      const userToken = bearerToken(request, 'x-user-authorization');
+      const userClaims = await this.verifier.verify(userToken, USER_AUDIENCE, ACCESS_TOKEN_TYPE);
+      request.userContext = this.userContextFactory.create(userClaims);
+      request.userToken = userToken;
       return true;
-    } catch (error) {
-      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) {
-        this.logDenial(error);
-      }
-      throw error;
-    }
+    });
   }
+}
 
-  private async authenticate(request: Request): Promise<AuthenticatedRequest['userContext']> {
-    const serviceClaims = await this.verifier.verify(
-      this.bearerToken(request, 'authorization'),
-      SERVICE_AUDIENCE,
-    );
-    if (serviceClaims.azp !== ALLOWED_CLIENT) {
-      throw new ForbiddenException('Client is not allowed');
-    }
-    const userClaims = await this.verifier.verify(
-      this.bearerToken(request, 'x-user-authorization'),
-      USER_AUDIENCE,
-      ACCESS_TOKEN_TYPE,
-    );
-    return this.userContextFactory.create(userClaims);
-  }
+@Injectable()
+export class ServiceAuthGuard implements CanActivate {
+  constructor(
+    private readonly verifier: TokenVerifier,
+    private readonly logger: StructuredLogger,
+  ) {}
 
-  private bearerToken(request: Request, header: string): string {
-    const token = BEARER.exec(request.header(header) ?? '')?.[1];
-    if (token === undefined) {
-      throw new UnauthorizedException(`Missing bearer token in ${header}`);
-    }
-    return token;
-  }
-
-  private logDenial(error: UnauthorizedException | ForbiddenException): void {
-    this.logger.warn('request denied', {
-      operation:
-        error instanceof UnauthorizedException
-          ? 'security.authentication'
-          : 'security.authorization',
-      outcome: 'denied',
-      reason: error instanceof UnauthorizedException ? 'unauthenticated' : 'forbidden',
+  canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<Request>();
+    return guarded(this.logger, async () => {
+      await verifyService(this.verifier, request);
+      return true;
     });
   }
 }

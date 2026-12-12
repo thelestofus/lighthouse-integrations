@@ -6,16 +6,24 @@ select p.id as person_id
 from compliance.person p
 where p.email_key = lower(current_setting('lighthouse.person_email', true));
 
-create or replace view analytics_scope.baseline_run with (security_barrier = true) as
+create or replace view analytics_scope.selected_scenario with (security_barrier = true) as
+select case
+         when current_setting('lighthouse.role', true) = 'training'
+              and coalesce(current_setting('lighthouse.scenario_id', true), '') <> ''
+           then current_setting('lighthouse.scenario_id', true)::uuid
+         else '00000000-0000-0000-0000-000000000001'::uuid
+       end as scenario_id;
+
+create or replace view analytics_scope.scenario_run with (security_barrier = true) as
 select s.current_run_id as run_id
 from compliance.scenario s
-where s.id = '00000000-0000-0000-0000-000000000001'
+where s.id = (select ss.scenario_id from analytics_scope.selected_scenario ss)
   and s.current_run_id is not null;
 
 create or replace view analytics_scope.visible_people with (security_barrier = true) as
 select pr.person_id
 from compliance.person_result pr
-join analytics_scope.baseline_run b on b.run_id = pr.run_id
+join analytics_scope.scenario_run b on b.run_id = pr.run_id
 where case current_setting('lighthouse.role', true)
         when 'training' then true
         when 'employee' then pr.person_id in (select c.person_id from analytics_scope.caller c)
@@ -39,14 +47,14 @@ where cat.dataset_type = 'TRAINING_CATALOGUE';
 create or replace view analytics_scope.completions with (security_barrier = true) as
 select o.person_id, o.course_id
 from compliance.obligation_result o
-join analytics_scope.baseline_run b on b.run_id = o.run_id
+join analytics_scope.scenario_run b on b.run_id = o.run_id
 where o.training_status = 'COMPLETED'
   and o.evidence_date <= current_date
 union
 select ai.person_id, c.course_id
 from compliance.learning_activity la
 join compliance.activity_identity ai on ai.activity_id = la.id
-join analytics_scope.baseline_run b on b.run_id = ai.run_id
+join analytics_scope.scenario_run b on b.run_id = ai.run_id
 join learning.course c on c.provider_content_id = la.content_id
 where ai.status = 'RESOLVED'
   and la.completed
@@ -63,7 +71,7 @@ select pr.person_id as id,
        pr.state,
        'compliance:person:' || pr.person_id as source_ref
 from compliance.person_result pr
-join analytics_scope.baseline_run b on b.run_id = pr.run_id
+join analytics_scope.scenario_run b on b.run_id = pr.run_id
 join analytics_scope.visible_people v on v.person_id = pr.person_id
 left join analytics_scope.person_names n on n.person_id = pr.person_id;
 
@@ -88,13 +96,15 @@ select o.id,
        o.completed_late,
        extract(epoch from r.finished_at)::bigint as version,
        'compliance:obligation:' || o.id
-         || coalesce(':evidence:' || f.original_name || ':' || la.last_row_number, '') as source_ref
+         || coalesce(':evidence:' || f.original_name || ':' || la.last_row_number, '') as source_ref,
+       course.duration_hours
 from compliance.obligation_result o
-join analytics_scope.baseline_run b on b.run_id = o.run_id
+join analytics_scope.scenario_run b on b.run_id = o.run_id
 join compliance.calculation_run r on r.id = o.run_id
 join analytics_scope.visible_people v on v.person_id = o.person_id
 left join analytics_scope.person_names n on n.person_id = o.person_id
 left join analytics_scope.course_titles t on t.course_id = o.course_id
+left join learning.course course on course.course_id = o.course_id
 left join compliance.learning_activity la on la.id = o.evidence_activity_id
 left join compliance.import_file f on f.id = la.last_file_id;
 
@@ -114,7 +124,7 @@ select la.id,
        la.last_row_number as row_number,
        'compliance:activity:' || la.id || ':' || f.original_name || ':' || la.last_row_number as source_ref
 from compliance.activity_identity ai
-join analytics_scope.baseline_run b on b.run_id = ai.run_id
+join analytics_scope.scenario_run b on b.run_id = ai.run_id
 join analytics_scope.visible_people v on v.person_id = ai.person_id
 join compliance.learning_activity la on la.id = ai.activity_id
 join compliance.import_file f on f.id = la.last_file_id
@@ -129,7 +139,7 @@ select r.id,
        r.denominator as total,
        'compliance:rate:' || r.id as source_ref
 from compliance.rate_result r
-join analytics_scope.baseline_run b on b.run_id = r.run_id
+join analytics_scope.scenario_run b on b.run_id = r.run_id
 left join compliance.kpi_result k
   on k.run_id = r.run_id and k.kpi = 'COMPLIANCE_RATE' and k.scope_type = 'BU' and k.scope_key = r.scope_key
 where r.rate = 'OBLIGATION'
@@ -145,7 +155,7 @@ select k.id,
        k.detail,
        'compliance:kpi:' || k.id as source_ref
 from compliance.kpi_result k
-join analytics_scope.baseline_run b on b.run_id = k.run_id
+join analytics_scope.scenario_run b on b.run_id = k.run_id
 where current_setting('lighthouse.role', true) = 'training';
 
 create or replace view analytics.identity_issues with (security_barrier = true) as
@@ -158,7 +168,7 @@ select ai.id,
        la.created_at::date as detected_on,
        'compliance:identity:' || ai.id as source_ref
 from compliance.activity_identity ai
-join analytics_scope.baseline_run b on b.run_id = ai.run_id
+join analytics_scope.scenario_run b on b.run_id = ai.run_id
 join compliance.learning_activity la on la.id = ai.activity_id
 join compliance.import_file f on f.id = la.last_file_id
 where ai.status in ('UNRESOLVED', 'CONFLICT')
@@ -169,7 +179,7 @@ select tr.request_id as id,
        tr.requester_person_id,
        n.display_name as person_name,
        tr.course_id,
-       c.title as course_title,
+       coalesce(c.title, rc.name) as course_title,
        tr.cost_eur,
        tr.state,
        tr.stage,
@@ -181,9 +191,12 @@ select tr.request_id as id,
                  from analytics_scope.completions x
                 where x.person_id = tr.requester_person_id and x.course_id = tr.course_id) as already_completed,
        tr.version,
-       'learning:request:' || tr.request_id as source_ref
+       'learning:request:' || tr.request_id as source_ref,
+       tr.certification_id,
+       rc.name as certification_name
 from learning.training_request tr
-join learning.course c on c.course_id = tr.course_id
+left join learning.course c on c.course_id = tr.course_id
+left join learning.certification rc on rc.certification_id = tr.certification_id
 left join analytics_scope.person_names n on n.person_id = tr.requester_person_id
 where tr.cost_eur > 0
   and case current_setting('lighthouse.role', true)
@@ -211,7 +224,14 @@ select ce.certification_id as id,
        case when ce.evidence_reference is not null or ce.evidence_object_key is not null then 1 else 0 end as evidence_count,
        ce.expiration_date as expires_on,
        ce.version,
-       'learning:certification:' || ce.certification_id as source_ref
+       'learning:certification:' || ce.certification_id as source_ref,
+       ce.role_relevant,
+       case
+         when not ce.role_relevant then 'NOT_COUNTED'
+         when ce.expiration_date < current_date then 'NON_COMPLIANT'
+         when ce.expiration_date <= current_date + 60 then 'AT_RISK'
+         else 'COMPLIANT'
+       end as compliance_once_validated
 from learning.certification ce
 left join analytics_scope.person_names n on n.person_id = ce.person_id
 where case current_setting('lighthouse.role', true)
@@ -255,7 +275,7 @@ from (
   union all
   select 'compliance_calculation', max(r.finished_at)
   from compliance.calculation_run r
-  where r.scenario_id = '00000000-0000-0000-0000-000000000001' and r.status = 'COMPLETED'
+  where r.scenario_id = (select ss.scenario_id from analytics_scope.selected_scenario ss) and r.status = 'COMPLETED'
   union all
   select 'learning',
          greatest(
@@ -263,35 +283,36 @@ from (
            (select max(ce.updated_at) from learning.certification ce))
 ) f;
 
-comment on view analytics.people is 'People in the caller scope with their latest baseline compliance state. Employees see themselves, managers their active direct reports, Training everyone, Finance nobody.';
+comment on view analytics.people is 'People in the caller scope with their latest compliance state. Employees see themselves, managers their active direct reports, Training everyone, Finance nobody.';
 comment on column analytics.people.id is 'Evidence id, same as person_id.';
 comment on column analytics.people.person_id is 'Opaque person identifier shared with the obligations, activities and paid_requests views.';
 comment on column analytics.people.display_name is 'Display name from the HR record; null when the person has no HR record.';
 comment on column analytics.people.active is 'True when the person is active in the HR record.';
 comment on column analytics.people.category is 'Employee category used by the compliance calculation.';
 comment on column analytics.people.primary_bu is 'Primary business unit of the person.';
-comment on column analytics.people.manager_person_id is 'person_id of the direct manager in the baseline run, if any.';
+comment on column analytics.people.manager_person_id is 'person_id of the direct manager in the selected scenario run, if any.';
 comment on column analytics.people.state is 'Compliance state of the person: COMPLIANT, AT_RISK, NON_COMPLIANT, UNRESOLVED or NOT_APPLICABLE.';
 comment on column analytics.people.source_ref is 'Provenance reference of the row.';
 
-comment on view analytics.obligations is 'Mandatory training obligations of the baseline calculation run for the people in the caller scope, with the evidence that closes them.';
+comment on view analytics.obligations is 'Mandatory training obligations of the selected scenario calculation run (baseline by default) for the people in the caller scope, with the evidence that closes them.';
 comment on column analytics.obligations.id is 'Obligation result id used as evidence id.';
 comment on column analytics.obligations.person_id is 'Person who owns the obligation; joins to people.person_id.';
 comment on column analytics.obligations.person_name is 'Display name of the person from the HR record.';
 comment on column analytics.obligations.course_id is 'Course identifier of the obligation.';
+comment on column analytics.obligations.duration_hours is 'Expected duration of the course in hours from the Lighthouse catalogue; null when the catalogue has no duration.';
 comment on column analytics.obligations.course_title is 'Course title from the training catalogue, or the course id when the catalogue has no title.';
 comment on column analytics.obligations.kind is 'Kind of obligation, for example PIFOR.';
 comment on column analytics.obligations.deadline is 'Date by which the course must be completed.';
 comment on column analytics.obligations.deadline_source is 'Rule that produced the deadline.';
 comment on column analytics.obligations.training_status is 'Training progress: NOT_STARTED, IN_PROGRESS, NOT_COMPLETED or COMPLETED.';
 comment on column analytics.obligations.compliance_status is 'Official compliance status: COMPLIANT, AT_RISK or NON_COMPLIANT.';
-comment on column analytics.obligations.state is 'Derived state for questions: COMPLETED, OVERDUE (non compliant), DUE_SOON (at risk) or OPEN.';
+comment on column analytics.obligations.state is 'Derived state for questions: COMPLETED, OVERDUE (Non-Compliant), DUE_SOON (At Risk, inside the warning window) or OPEN (not completed and still outside the warning window, so Compliant for now). The next deadline of a person is the earliest deadline among DUE_SOON and OPEN rows, so it can lie outside the warning window.';
 comment on column analytics.obligations.evidence_date is 'Date of the completion evidence, null when there is none.';
 comment on column analytics.obligations.completed_late is 'True when the course was completed after the deadline.';
-comment on column analytics.obligations.version is 'Version of the baseline run that produced the row, as epoch seconds.';
+comment on column analytics.obligations.version is 'Version of the selected scenario run that produced the row, as epoch seconds.';
 comment on column analytics.obligations.source_ref is 'Obligation result id plus, when evidence exists, the activity file name and row.';
 
-comment on view analytics.activities is 'Learning activities resolved to a person in the baseline run, for the people in the caller scope.';
+comment on view analytics.activities is 'Learning activities resolved to a person in the selected scenario run (baseline by default), for the people in the caller scope.';
 comment on column analytics.activities.id is 'Activity id used as evidence id.';
 comment on column analytics.activities.person_id is 'Person the activity was resolved to; joins to people.person_id.';
 comment on column analytics.activities.person_name is 'Display name of the person from the HR record.';
@@ -307,7 +328,7 @@ comment on column analytics.activities.file_name is 'Name of the imported file t
 comment on column analytics.activities.row_number is 'Row of the activity in the imported file.';
 comment on column analytics.activities.source_ref is 'Activity id with the import file name and row.';
 
-comment on view analytics.compliance_by_bu is 'Official obligation compliance rate per business unit from the baseline run. Visible to Training only.';
+comment on view analytics.compliance_by_bu is 'Official obligation compliance rate per business unit from the selected scenario run (baseline by default). Visible to Training only.';
 comment on column analytics.compliance_by_bu.id is 'Rate result id used as evidence id.';
 comment on column analytics.compliance_by_bu.bu is 'Business unit name.';
 comment on column analytics.compliance_by_bu.compliance_rate is 'Official compliance percentage as stored by the calculation; quote it, do not recompute it.';
@@ -315,7 +336,7 @@ comment on column analytics.compliance_by_bu.compliant is 'Number of compliant o
 comment on column analytics.compliance_by_bu.total is 'Number of obligations considered.';
 comment on column analytics.compliance_by_bu.source_ref is 'Provenance reference of the rate result.';
 
-comment on view analytics.kpis is 'Official indicators of the baseline run per scope. Visible to Training only.';
+comment on view analytics.kpis is 'Official indicators of the selected scenario run (baseline by default) per scope. Visible to Training only.';
 comment on column analytics.kpis.id is 'KPI result id used as evidence id.';
 comment on column analytics.kpis.kpi is 'Indicator name, for example COMPLIANCE_RATE or TOTAL_TRAINING_HOURS.';
 comment on column analytics.kpis.scope_type is 'Scope type: COMPANY, BU, CATEGORY or COURSE.';
@@ -338,8 +359,8 @@ comment on view analytics.paid_requests is 'Training requests with a cost above 
 comment on column analytics.paid_requests.id is 'Request id used as evidence id.';
 comment on column analytics.paid_requests.requester_person_id is 'Person who asked for the course; joins to people.person_id when visible.';
 comment on column analytics.paid_requests.person_name is 'Display name of the requester from the HR record.';
-comment on column analytics.paid_requests.course_id is 'Requested course identifier.';
-comment on column analytics.paid_requests.course_title is 'Requested course title.';
+comment on column analytics.paid_requests.course_id is 'Requested course identifier; null for a certification request.';
+comment on column analytics.paid_requests.course_title is 'Requested course title, or the certification name for a certification request.';
 comment on column analytics.paid_requests.cost_eur is 'Cost of the course in euros.';
 comment on column analytics.paid_requests.state is 'Request state: PENDING, APPROVED, REJECTED or IMPLEMENTED.';
 comment on column analytics.paid_requests.stage is 'Approval stage the request is waiting at: MANAGER, TRAINING or FINANCE; null when finished.';
@@ -348,6 +369,8 @@ comment on column analytics.paid_requests.decisions is 'Decisions so far as stag
 comment on column analytics.paid_requests.already_completed is 'True when the requester already has completion evidence for the course.';
 comment on column analytics.paid_requests.version is 'Request version for optimistic concurrency.';
 comment on column analytics.paid_requests.source_ref is 'Provenance reference of the request.';
+comment on column analytics.paid_requests.certification_id is 'Requested certification identifier; null for a course request.';
+comment on column analytics.paid_requests.certification_name is 'Name of the requested certification; null for a course request.';
 
 comment on view analytics.paid_requests_already_completed is 'Paid requests, in the same scope as paid_requests, whose requester already completed the requested course.';
 comment on column analytics.paid_requests_already_completed.id is 'Request id used as evidence id.';
@@ -363,6 +386,8 @@ comment on column analytics.paid_requests_already_completed.decisions is 'Decisi
 comment on column analytics.paid_requests_already_completed.already_completed is 'Always true in this view.';
 comment on column analytics.paid_requests_already_completed.version is 'Request version for optimistic concurrency.';
 comment on column analytics.paid_requests_already_completed.source_ref is 'Provenance reference of the request.';
+comment on column analytics.paid_requests_already_completed.certification_id is 'Requested certification identifier; null for a course request.';
+comment on column analytics.paid_requests_already_completed.certification_name is 'Name of the requested certification; null for a course request.';
 
 comment on view analytics.certifications is 'Certifications registered in Learning. Employees see their own, Training all, Finance and managers none.';
 comment on column analytics.certifications.id is 'Certification id used as evidence id.';
@@ -374,6 +399,8 @@ comment on column analytics.certifications.evidence_count is 'Number of evidence
 comment on column analytics.certifications.expires_on is 'Expiration date of the certification.';
 comment on column analytics.certifications.version is 'Certification version for optimistic concurrency.';
 comment on column analytics.certifications.source_ref is 'Provenance reference of the certification.';
+comment on column analytics.certifications.role_relevant is 'True when the certification is relevant to the holder''s role. Only role relevant certifications count in compliance.';
+comment on column analytics.certifications.compliance_once_validated is 'Compliance the certification gives once validated, as the certification queue shows it: NOT_COUNTED when it is not role relevant, otherwise NON_COMPLIANT when expired, AT_RISK when it expires within 60 days, COMPLIANT after that. For VALIDATED it is the current compliance. "At Risk once validated" means status PENDING_VALIDATION and this column AT_RISK.';
 
 comment on view analytics.recommendations is 'Recommended courses assigned in Learning. Employees see their own, managers their direct reports, Training all, Finance none.';
 comment on column analytics.recommendations.id is 'Assignment id used as evidence id.';
