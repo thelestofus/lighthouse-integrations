@@ -84,8 +84,8 @@ describe('settings', () => {
   });
 
   it.each([{ LIGHTHOUSE_ENVIRONMENT: 'staging' }, { NODE_ENV: 'production' }])(
-    'rejects local login outside local development',
-    (env) => expect(() => loadSettings({ ...database, ...env, LIGHTHOUSE_AI_LOCAL_CHATGPT: 'true' })).toThrow('local development'),
+    'uses the ChatGPT login outside local development',
+    (env) => expect(loadSettings({ ...database, ...env, HOME: '/test/home', LIGHTHOUSE_AI_LOCAL_CHATGPT: 'true' }).ai.auth).toEqual({ codexHome: '/test/home/.codex' }),
   );
 
   it('rejects invalid local login configuration', () => {

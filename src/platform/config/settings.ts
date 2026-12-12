@@ -175,9 +175,6 @@ function loadRedis(env: NodeJS.ProcessEnv): RedisSettings {
 function codexAuth(env: NodeJS.ProcessEnv): CodexAuth | undefined {
   switch (env.LIGHTHOUSE_AI_LOCAL_CHATGPT) {
     case 'true':
-      if ((env.LIGHTHOUSE_ENVIRONMENT ?? 'local') !== 'local' || env.NODE_ENV === 'production') {
-        throw new Error('LIGHTHOUSE_AI_LOCAL_CHATGPT requires a local development environment');
-      }
       return { codexHome: resolve(env.CODEX_HOME || join(env.HOME || homedir(), '.codex')) };
     case undefined:
     case 'false': {
