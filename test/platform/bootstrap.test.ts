@@ -28,4 +28,14 @@ describe('bootstrap', () => {
     expect(process.env[PASSWORD]).toBeUndefined();
     await app.close();
   });
+
+  it('keeps the voice key only in the settings', async () => {
+    process.env.LIGHTHOUSE_VOICE_API_KEY = 'synthetic-voice-key';
+
+    const { app, settings } = await createApplication();
+
+    expect(settings.voice.apiKey).toBe('synthetic-voice-key');
+    expect(process.env.LIGHTHOUSE_VOICE_API_KEY).toBeUndefined();
+    await app.close();
+  });
 });

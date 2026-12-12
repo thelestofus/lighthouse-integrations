@@ -1,4 +1,4 @@
-import { BadGatewayException, ForbiddenException, GatewayTimeoutException, ServiceUnavailableException, Inject, Injectable } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, GatewayTimeoutException, Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { InvestigationSession } from '../mcp/investigation-session.js';
 import { McpSessionStore } from '../mcp/mcp-session-store.js';
@@ -8,17 +8,12 @@ import { markLogged } from '../platform/errors/logged-errors.js';
 import { RateLimitedException } from '../platform/errors/rate-limited.exception.js';
 import { startStopwatch } from '../platform/logging/stopwatch.js';
 import { StructuredLogger } from '../platform/logging/structured-logger.js';
+import { AnswerPlanner, type AnswerPlan } from './answer-planner.js';
 import { DataFreshness } from './data-freshness.js';
-import { DeterministicAnswerer } from './deterministic/deterministic-answerer.js';
 import { InvestigationLimiter } from './investigation-limiter.js';
 import { progressOf, type InvestigationObserver } from './investigation-progress.js';
 import type { InvestigationRequest } from './investigation.request.js';
-import type {
-  Answer,
-  InvestigationAnswerer,
-  InvestigationResponse,
-} from './investigation.types.js';
-import { ModelAnswerer } from './model-answerer.js';
+import type { Answer, InvestigationResponse } from './investigation.types.js';
 
 class InvestigationTimeout extends Error {}
 
@@ -28,14 +23,13 @@ export class InvestigationService {
     @Inject(SETTINGS) private readonly settings: Settings,
     private readonly limiter: InvestigationLimiter,
     private readonly sessions: McpSessionStore,
-    private readonly deterministic: DeterministicAnswerer,
-    private readonly model: ModelAnswerer,
+    private readonly planner: AnswerPlanner,
     private readonly freshness: DataFreshness,
     private readonly logger: StructuredLogger,
   ) {}
 
   async investigate(
-    user: UserContext,
+    caller: UserContext,
     request: InvestigationRequest,
     observer?: InvestigationObserver,
     userToken?: string,
@@ -43,27 +37,23 @@ export class InvestigationService {
     const elapsedMs = startStopwatch();
     const policy = request.policy;
     if (policy?.enabled === false) throw new ForbiddenException('Assistant disabled for this profile');
-    const selectedModel = policy?.model ?? 'default';
-    if (!this.settings.ai.auth && !['default', 'deterministic'].includes(selectedModel)) {
-      throw new ServiceUnavailableException('Model authentication is unavailable');
-    }
-    const answerer = this.settings.ai.auth && selectedModel !== 'deterministic' ? this.model : this.deterministic;
+    const user = this.scopedTo(caller, request);
+    const plan = this.planner.plan(user, request, userToken !== undefined);
     const investigationId = randomUUID();
-    const model = selectedModel === 'default' ? this.settings.ai.model : selectedModel;
-    const permit = await this.admit(user, investigationId, answerer, model, elapsedMs);
+    const permit = await this.admit(user, investigationId, plan, elapsedMs);
     let session: InvestigationSession | undefined;
     try {
       observer?.admitted();
       const opened = this.sessions.open(user, investigationId, policy, userToken);
       session = opened.session;
       if (observer !== undefined) session.onRecord((call) => observer.progress(progressOf(call, elapsedMs())));
-      const answer = await this.answerWithDeadline(answerer, request, session, opened.bearer);
-      const response = await this.respond(answerer, answer, user, session);
-      this.logOutcome(answerer, model, answer.refused ? 'refused' : 'answered', elapsedMs(), response);
+      const answer = await this.answerWithDeadline(plan, request, session, opened.bearer);
+      const response = await this.respond(plan, answer, user, session);
+      this.logOutcome(plan, answer.refused ? 'refused' : 'answered', elapsedMs(), response);
       return response;
     } catch (error) {
       const timedOut = error instanceof InvestigationTimeout;
-      this.logOutcome(answerer, model, timedOut ? 'timeout' : 'failed', elapsedMs(), undefined, session?.toolCalls.length, error);
+      this.logOutcome(plan, timedOut ? 'timeout' : 'failed', elapsedMs(), undefined, session?.toolCalls.length, error);
       throw markLogged(
         timedOut
           ? new GatewayTimeoutException('The investigation exceeded the time limit')
@@ -75,23 +65,28 @@ export class InvestigationService {
     }
   }
 
+  private scopedTo(user: UserContext, request: InvestigationRequest): UserContext {
+    if (request.scenarioId === undefined || request.scenarioId === null) return user;
+    if (user.role !== 'training') throw new ForbiddenException('Scenario selection is only available to Training');
+    return { ...user, scenarioId: request.scenarioId };
+  }
+
   private async admit(
     user: UserContext,
     investigationId: string,
-    answerer: InvestigationAnswerer,
-    model: string,
+    plan: AnswerPlan,
     elapsedMs: () => number,
   ) {
     try {
-      return await this.limiter.acquire(user, investigationId, answerer.mode === 'model');
+      return await this.limiter.acquire(user, investigationId, plan.answerer.mode === 'model');
     } catch (error) {
-      this.logOutcome(answerer, model, 'rate_limited', elapsedMs(), undefined, 0, error);
+      this.logOutcome(plan, 'rate_limited', elapsedMs(), undefined, 0, error);
       throw error;
     }
   }
 
   private async answerWithDeadline(
-    answerer: InvestigationAnswerer,
+    plan: AnswerPlan,
     request: InvestigationRequest,
     session: InvestigationSession,
     bearer: string,
@@ -106,12 +101,14 @@ export class InvestigationService {
     });
     try {
       return await Promise.race([
-        answerer.answer({
+        plan.answerer.answer({
           question: request.question,
           history: request.history,
           session,
           bearer,
           signal: controller.signal,
+          actionTools: plan.actionTools,
+          ...(plan.model === undefined ? {} : { model: plan.model }),
         }),
         deadline,
       ]);
@@ -121,27 +118,27 @@ export class InvestigationService {
   }
 
   private async respond(
-    answerer: InvestigationAnswerer,
+    plan: AnswerPlan,
     answer: Answer,
     user: UserContext,
     session: InvestigationSession,
   ): Promise<InvestigationResponse> {
     return {
       investigationId: session.investigationId,
-      mode: answerer.mode,
+      mode: plan.answerer.mode,
       answer: answer.answer,
       evidence: answer.evidence,
       dataAsOf: session.allowsTool('run_sql') ? await this.freshness.read(user) : null,
       toolCalls: [...session.toolCalls],
       usage: answer.usage,
+      ...(plan.route === undefined ? {} : { route: plan.route }),
       ...(answer.followUps === undefined ? {} : { followUps: answer.followUps }),
       ...(answer.proposal === undefined || (session.policy && !session.policy.skills.includes(answer.proposal.type)) ? {} : { proposal: answer.proposal }),
     };
   }
 
   private logOutcome(
-    answerer: InvestigationAnswerer,
-    model: string,
+    plan: AnswerPlan,
     outcome: string,
     durationMs: number,
     response?: InvestigationResponse,
@@ -151,13 +148,17 @@ export class InvestigationService {
     const log = outcome === 'failed' || outcome === 'timeout' ? 'error' : 'info';
     this.logger[log]('investigation finished', {
       operation: 'ai.investigation',
-      ...(answerer.mode === 'model' ? { model } : {}),
-      mode: answerer.mode,
+      model: plan.model?.model,
+      mode: plan.answerer.mode,
+      tier: plan.route?.tier,
+      effort: plan.model?.effort,
       outcome,
       durationMs,
       toolCalls: response?.toolCalls.length ?? failedToolCalls,
       inputTokens: response?.usage?.inputTokens,
+      cachedInputTokens: response?.usage?.cachedInputTokens,
       outputTokens: response?.usage?.outputTokens,
+      reasoningOutputTokens: response?.usage?.reasoningOutputTokens,
       errorClass: error instanceof RateLimitedException || error === undefined ? undefined : errorName(error),
     });
   }

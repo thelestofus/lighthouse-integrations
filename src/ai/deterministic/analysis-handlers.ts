@@ -30,8 +30,6 @@ export class AnalysisHandlers {
         return this.myObligations('overdue');
       case 'MY_DUE_SOON':
         return this.myObligations('dueSoon');
-      case 'TEAM_AT_RISK':
-        return this.teamAtRisk();
       case 'TEAM_OVERDUE_RANKING':
         return this.teamOverdueRanking();
       case 'TEAM_DUE_BEFORE':
@@ -64,14 +62,6 @@ export class AnalysisHandlers {
     return answered(
       sections.map((section) => this.messages.section(section.label, section.rows.map((row) => this.describeObligation(row)))).join('\n'),
       [evidenceOf(EVIDENCE_LABEL[focus](this.messages), 'obligations', sections.flatMap((section) => section.rows))],
-    );
-  }
-
-  private async teamAtRisk(): Promise<Answer> {
-    const rows = await this.runner.rows(queries.dueSoonOrOverdue);
-    return answered(
-      this.messages.list(this.messages.teamAtRisk, this.messages.noTeamAtRisk, rows.map((row) => this.describePersonObligation(row))),
-      [evidenceOf(this.messages.labels.teamAtRisk, 'obligations', rows)],
     );
   }
 

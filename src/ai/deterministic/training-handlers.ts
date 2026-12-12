@@ -1,9 +1,13 @@
+import { closestTerm, type TermMatch } from '../../platform/text/term-matcher.js';
 import type { Answer } from '../investigation.types.js';
 import { answered, euro } from './answer-format.js';
-import type { Intent } from './intent-detector.js';
+import type { Intent, PersonState } from './intent-detector.js';
 import type { Messages } from './messages.js';
 import { queries } from './queries.js';
+import { calculationReferenceDate } from './calculation-run.js';
 import { evidenceOf, text, type RowReader, type Row } from './query-runner.js';
+
+const STATE_TOTALS: Readonly<Record<PersonState, string>> = { NON_COMPLIANT: 'non_compliant', AT_RISK: 'at_risk', COMPLIANT: 'compliant' };
 
 function rateOrNull(row: Row, column: string): string | null {
   return row[column] === null || row[column] === undefined ? null : text(row, column);
@@ -19,12 +23,16 @@ export class TrainingHandlers {
     switch (intent.name) {
       case 'COMPLIANCE_BY_BU':
         return this.complianceByBu();
+      case 'BU_PEOPLE':
+        return this.businessUnitPeople(intent);
       case 'REQUESTS_AT_TRAINING':
         return this.requestsAtTraining();
       case 'REQUESTS_BY_BU':
         return this.requestsByBusinessUnit();
       case 'IFCAM_LAST_SYNC':
         return this.lastIfcamSync();
+      case 'OVERDUE_TRAININGS':
+        return this.overdueTrainings();
       default:
         return undefined;
     }
@@ -44,6 +52,66 @@ export class TrainingHandlers {
         ? this.messages.noBu
         : [this.messages.buHeading(text(rows[0] ?? {}, 'reference_date')), ...lines].join('\n');
     return answered(answer, [evidenceOf(this.messages.labels.businessUnits, 'business_unit_compliance', rows)]);
+  }
+
+  private async businessUnitPeople(intent: Intent): Promise<Answer> {
+    const units = await this.runner.rows(queries.businessUnitPeopleSummary);
+    if (units.length === 0) return answered(this.messages.noBu, []);
+    const match = closestTerm(intent.subject ?? '', units.map((row) => text(row, 'business_unit')));
+    const unit = units.find((row) => text(row, 'business_unit') === match?.term);
+    if (match === undefined || unit === undefined) {
+      const options = units.map((row) => this.messages.unitOption(text(row, 'business_unit'), text(row, 'people')));
+      return answered(this.messages.whichUnit(options), []);
+    }
+    const people = await this.runner.rows(queries.businessUnitPeople(match.term, intent.personState));
+    return answered(this.unitPeopleAnswer(unit, people, match, intent.personState), [
+      evidenceOf(this.messages.labels.unitPeople(match.term), 'business_unit_people', people),
+    ]);
+  }
+
+  private unitPeopleAnswer(unit: Row, people: Row[], match: TermMatch, personState: PersonState | undefined): string {
+    const name = text(unit, 'business_unit');
+    const state = personState === undefined ? null : this.messages.status(personState);
+    const heading = [
+      ...(match.distance > 0 ? [this.messages.unitMatched(match.heard, name)] : []),
+      this.messages.unitPeopleHeading({
+        unit: name,
+        referenceDate: text(unit, 'reference_date'),
+        people: text(unit, 'people'),
+        nonCompliant: text(unit, 'non_compliant'),
+        atRisk: text(unit, 'at_risk'),
+        compliant: text(unit, 'compliant'),
+      }),
+    ];
+    if (people.length === 0) return [...heading, this.messages.noUnitPeople(name, state)].join('\n');
+    const total = text(unit, personState === undefined ? 'people' : STATE_TOTALS[personState]);
+    const lines = people.map((row) =>
+      this.messages.unitPersonLine(
+        text(row, 'display_name') || this.messages.unnamedPerson,
+        text(row, 'job_title'),
+        this.messages.status(text(row, 'state')),
+        text(row, 'non_compliant'),
+        text(row, 'at_risk'),
+      ),
+    );
+    return [...heading, this.messages.unitPeopleShown(people.length, total, state), ...lines].join('\n');
+  }
+
+  private async overdueTrainings(): Promise<Answer> {
+    if ((await calculationReferenceDate(this.runner)) === undefined) return answered(this.messages.noCalculation, []);
+    const [totals] = await this.runner.rows(queries.overdueTrainingTotals);
+    const rows = await this.runner.rows(queries.overdueTrainings);
+    const lines = rows.map((row) =>
+      this.messages.overdueCourseLine(text(row, 'course_title'), text(row, 'overdue_obligations'), text(row, 'people'), text(row, 'earliest_deadline')),
+    );
+    const answer =
+      rows.length === 0
+        ? this.messages.noOverdueTrainings
+        : [
+            this.messages.overdueTrainingsHeading(text(totals ?? {}, 'obligations'), text(totals ?? {}, 'people'), text(totals ?? {}, 'courses'), rows.length),
+            ...lines,
+          ].join('\n');
+    return answered(answer, [evidenceOf(this.messages.labels.overdueTrainings, 'overdue_trainings', rows)]);
   }
 
   private async requestsAtTraining(): Promise<Answer> {

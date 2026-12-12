@@ -10,6 +10,7 @@ export interface LearningResult {
   readonly outcome: LearningOutcome;
   readonly status: number;
   readonly body: Record<string, unknown>;
+  readonly data?: unknown;
 }
 
 export interface LearningCall {
@@ -18,6 +19,8 @@ export interface LearningCall {
   readonly body: unknown;
   readonly idempotencyKey?: string;
 }
+
+export type Method = 'GET' | 'POST' | 'PUT';
 
 function problemOf(body: unknown): Record<string, unknown> {
   if (body === null || typeof body !== 'object') return {};
@@ -28,6 +31,25 @@ function problemOf(body: unknown): Record<string, unknown> {
   };
 }
 
+export async function sendJson(base: string, method: Method, call: LearningCall): Promise<LearningResult> {
+  const response = await fetch(new URL(call.path, base), {
+    method,
+    headers: {
+      Authorization: `Bearer ${call.token}`,
+      Accept: 'application/json',
+      ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
+      ...(call.idempotencyKey ? { 'Idempotency-Key': call.idempotencyKey } : {}),
+    },
+    ...(method === 'GET' ? {} : { body: JSON.stringify(call.body ?? {}) }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  const body: unknown = await response.json().catch(() => null);
+  if (response.ok) return { outcome: 'success', status: response.status, body: { done: true }, data: body };
+  const outcome: LearningOutcome = response.status >= 400 && response.status < 500 ? 'rejected' : 'failed';
+  return { outcome, status: response.status, body: problemOf(body) };
+}
+
 @Injectable()
 export class LearningClient {
   constructor(@Inject(SETTINGS) private readonly settings: Settings) {}
@@ -36,24 +58,21 @@ export class LearningClient {
     return this.settings.ai.learningUrl !== undefined;
   }
 
-  async post(call: LearningCall): Promise<LearningResult> {
+  post(call: LearningCall): Promise<LearningResult> {
+    return this.send('POST', call);
+  }
+
+  put(call: LearningCall): Promise<LearningResult> {
+    return this.send('PUT', call);
+  }
+
+  get(path: string, token: string): Promise<LearningResult> {
+    return this.send('GET', { path, token, body: undefined });
+  }
+
+  private async send(method: Method, call: LearningCall): Promise<LearningResult> {
     const base = this.settings.ai.learningUrl;
     if (base === undefined) return { outcome: 'failed', status: 0, body: { error: 'Actions are not configured' } };
-    const response = await fetch(new URL(call.path, base), {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${call.token}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(call.idempotencyKey ? { 'Idempotency-Key': call.idempotencyKey } : {}),
-      },
-      body: JSON.stringify(call.body),
-      redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    const body: unknown = await response.json().catch(() => null);
-    if (response.ok) return { outcome: 'success', status: response.status, body: { done: true } };
-    const outcome: LearningOutcome = response.status >= 400 && response.status < 500 ? 'rejected' : 'failed';
-    return { outcome, status: response.status, body: problemOf(body) };
+    return sendJson(base, method, call);
   }
 }

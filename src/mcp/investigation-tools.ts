@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { UserContext } from '../platform/auth/user-context.js';
 import { startStopwatch } from '../platform/logging/stopwatch.js';
 import { StructuredLogger } from '../platform/logging/structured-logger.js';
 import { ANALYTICS_SCHEMA } from './allowed-sql.js';
@@ -56,8 +57,8 @@ export class InvestigationTools {
     });
   }
 
-  runSql(session: InvestigationSession, sql: string): Promise<ToolResult> {
-    return this.execute(session, 'run_sql', () => this.runValidated(session, sql));
+  runSql(session: InvestigationSession, sql: string, user: UserContext = session.user): Promise<ToolResult> {
+    return this.execute(session, 'run_sql', () => this.runValidated(session, sql, user));
   }
 
   getEvidence(session: InvestigationSession, view: string, ids: string[]): Promise<ToolResult> {
@@ -85,10 +86,10 @@ export class InvestigationTools {
     return undefined;
   }
 
-  private async runValidated(session: InvestigationSession, sql: string): Promise<ToolResult> {
+  private async runValidated(session: InvestigationSession, sql: string, user: UserContext = session.user): Promise<ToolResult> {
     const validation = this.guard.validate(sql);
     if (!validation.valid) return rejected('The SQL was refused', { reasons: validation.reasons });
-    const { rows, truncated } = await this.executor.run(session.user, validation.sql);
+    const { rows, truncated } = await this.executor.run(user, validation.sql);
     session.returnedEvidence.record(validation.views, rows);
     return { outcome: 'success', payload: { rows, truncated }, count: rows.length };
   }

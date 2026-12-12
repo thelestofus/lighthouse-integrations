@@ -9,6 +9,12 @@ export interface UserContext {
   readonly username: string;
   readonly email: string;
   readonly role: Role;
+  readonly scenarioId?: string;
+}
+
+export function withoutScenario(user: UserContext): UserContext {
+  const { scenarioId: _scenarioId, ...baseline } = user;
+  return baseline;
 }
 
 export interface AuthenticatedRequest extends Request {

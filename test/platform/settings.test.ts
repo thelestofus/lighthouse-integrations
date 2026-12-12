@@ -23,6 +23,11 @@ describe('settings', () => {
       redis: { host: '127.0.0.1', port: 6379, sentinels: [] },
       ai: {
         model: 'gpt-6.2-sol',
+        routes: {
+          light: { model: 'gpt-6.1-terra', effort: 'low' },
+          standard: { model: 'gpt-6.2-sol', effort: 'medium' },
+          deep: { model: 'gpt-6.2-astra', effort: 'high' },
+        },
         mcpUrl: 'http://127.0.0.1:8082/internal/mcp',
         limits: {
           userMaxPerWindow: 10,
@@ -34,7 +39,42 @@ describe('settings', () => {
           maxOutputTokens: 20000,
         },
       },
+      voice: {
+        model: 'gpt-4o-mini-transcribe',
+        speech: { model: 'gpt-4o-mini-tts', voice: 'coral' },
+        intent: { model: 'gpt-4.1-mini', timeoutMs: 6000 },
+        baseUrl: 'https://api.openai.com/v1',
+        timeoutMs: 15000,
+        limits: { userMaxPerWindow: 30, speechUserMaxPerWindow: 60, intentUserMaxPerWindow: 120, windowSeconds: 60 },
+      },
+      insights: {
+        baseUrl: 'https://api.openai.com/v1',
+        timeoutMs: 30000,
+        limits: { userMaxPerWindow: 40, windowSeconds: 60 },
+      },
     });
+  });
+
+  it('reads the insight key, provider and limits from the environment', () => {
+    const settings = loadSettings({
+      ...database,
+      LIGHTHOUSE_INSIGHTS_API_KEY: 'synthetic',
+      LIGHTHOUSE_INSIGHTS_BASE_URL: 'http://127.0.0.1:9900/v1/',
+      LIGHTHOUSE_INSIGHTS_TIMEOUT_MS: '12000',
+      LIGHTHOUSE_INSIGHTS_USER_MAX_PER_WINDOW: '5',
+      LIGHTHOUSE_INSIGHTS_WINDOW_SECONDS: '30',
+    });
+
+    expect(settings.insights).toEqual({
+      apiKey: 'synthetic',
+      baseUrl: 'http://127.0.0.1:9900/v1',
+      timeoutMs: 12000,
+      limits: { userMaxPerWindow: 5, windowSeconds: 30 },
+    });
+  });
+
+  it('refuses an insight provider that is not https or loopback', () => {
+    expect(() => loadSettings({ ...database, LIGHTHOUSE_INSIGHTS_BASE_URL: 'http://api.example.test/v1' })).toThrow('LIGHTHOUSE_INSIGHTS_BASE_URL');
   });
 
   it('uses the selected local login even when the shell has an API key', () => {
@@ -105,6 +145,108 @@ describe('settings', () => {
     'refuses the MCP url %s at startup',
     (url) => {
       expect(() => loadSettings({ ...database, LIGHTHOUSE_AI_MCP_URL: url })).toThrow('LIGHTHOUSE_AI_MCP_URL');
+    },
+  );
+
+  it('reads the model routes in any order', () => {
+    const settings = loadSettings({
+      ...database,
+      LIGHTHOUSE_AI_ROUTES: ' deep=model-c:xhigh, light=model.a:minimal,standard=model_b-2:medium ',
+    });
+
+    expect(settings.ai.routes).toEqual({
+      light: { model: 'model.a', effort: 'minimal' },
+      standard: { model: 'model_b-2', effort: 'medium' },
+      deep: { model: 'model-c', effort: 'xhigh' },
+    });
+  });
+
+  it('uses the default routes when the variable is empty', () => {
+    expect(loadSettings({ ...database, LIGHTHOUSE_AI_ROUTES: '' }).ai.routes.light).toEqual({ model: 'gpt-6.1-terra', effort: 'low' });
+  });
+
+  it.each([
+    ['an unknown tier', 'light=a:low,standard=b:medium,deep=c:high,huge=d:high', 'tier=model:effort'],
+    ['an unknown effort', 'light=a:tiny,standard=b:medium,deep=c:high', 'tier=model:effort'],
+    ['a missing effort', 'light=a,standard=b:medium,deep=c:high', 'tier=model:effort'],
+    ['an empty model', 'light=:low,standard=b:medium,deep=c:high', 'tier=model:effort'],
+    ['a model with spaces', 'light=a b:low,standard=b:medium,deep=c:high', 'tier=model:effort'],
+    ['a repeated tier', 'light=a:low,light=b:low,standard=b:medium,deep=c:high', 'must not repeat a tier'],
+    ['a missing tier', 'light=a:low,standard=b:medium', 'missing the tiers deep'],
+    ['a trailing comma', 'light=a:low,standard=b:medium,deep=c:high,', 'tier=model:effort'],
+  ])('refuses routes with %s at startup', (_case, routes, message) => {
+    expect(() => loadSettings({ ...database, LIGHTHOUSE_AI_ROUTES: routes })).toThrow(message);
+  });
+
+  it('reads the voice settings from their own variables', () => {
+    const settings = loadSettings({
+      ...database,
+      LIGHTHOUSE_VOICE_API_KEY: 'voice-key',
+      LIGHTHOUSE_VOICE_MODEL: 'other-transcribe',
+      LIGHTHOUSE_VOICE_SPEECH_MODEL: 'other-tts',
+      LIGHTHOUSE_VOICE_SPEECH_VOICE: 'sage',
+      LIGHTHOUSE_VOICE_INTENT_MODEL: 'other-intent',
+      LIGHTHOUSE_VOICE_INTENT_TIMEOUT_MS: '3000',
+      LIGHTHOUSE_VOICE_BASE_URL: 'http://127.0.0.1:9100/v1/',
+      LIGHTHOUSE_VOICE_TIMEOUT_MS: '5000',
+      LIGHTHOUSE_VOICE_USER_MAX_PER_WINDOW: '5',
+      LIGHTHOUSE_VOICE_SPEECH_USER_MAX_PER_WINDOW: '7',
+      LIGHTHOUSE_VOICE_INTENT_USER_MAX_PER_WINDOW: '9',
+      LIGHTHOUSE_VOICE_WINDOW_SECONDS: '30',
+    });
+
+    expect(settings.voice).toEqual({
+      apiKey: 'voice-key',
+      model: 'other-transcribe',
+      speech: { model: 'other-tts', voice: 'sage' },
+      intent: { model: 'other-intent', timeoutMs: 3000 },
+      baseUrl: 'http://127.0.0.1:9100/v1',
+      timeoutMs: 5000,
+      limits: { userMaxPerWindow: 5, speechUserMaxPerWindow: 7, intentUserMaxPerWindow: 9, windowSeconds: 30 },
+    });
+    expect(settings.ai.auth).toBeUndefined();
+  });
+
+  it('keeps the voice key and the investigation key independent', () => {
+    const settings = loadSettings({ ...database, OPENAI_API_KEY: 'investigation-key' });
+
+    expect(settings.voice.apiKey).toBeUndefined();
+    expect(settings.ai.auth).toEqual({ apiKey: 'investigation-key' });
+  });
+
+  it('falls back to the default speech model and voice when their variables are empty', () => {
+    const settings = loadSettings({ ...database, LIGHTHOUSE_VOICE_SPEECH_MODEL: '', LIGHTHOUSE_VOICE_SPEECH_VOICE: '' });
+
+    expect(settings.voice.speech).toEqual({ model: 'gpt-4o-mini-tts', voice: 'coral' });
+  });
+
+  it.each(['0', '-1', '2.5', 'many'])('refuses a speech limit of %s at startup', (value) => {
+    expect(() => loadSettings({ ...database, LIGHTHOUSE_VOICE_SPEECH_USER_MAX_PER_WINDOW: value })).toThrow(
+      'LIGHTHOUSE_VOICE_SPEECH_USER_MAX_PER_WINDOW',
+    );
+  });
+
+  it('falls back to the default intent model when its variable is empty', () => {
+    expect(loadSettings({ ...database, LIGHTHOUSE_VOICE_INTENT_MODEL: '' }).voice.intent.model).toBe('gpt-4.1-mini');
+  });
+
+  it.each([
+    ['LIGHTHOUSE_VOICE_INTENT_USER_MAX_PER_WINDOW', '0'],
+    ['LIGHTHOUSE_VOICE_INTENT_USER_MAX_PER_WINDOW', 'many'],
+    ['LIGHTHOUSE_VOICE_INTENT_TIMEOUT_MS', '-1'],
+    ['LIGHTHOUSE_VOICE_INTENT_TIMEOUT_MS', '2.5'],
+  ])('refuses %s=%s at startup', (name, value) => {
+    expect(() => loadSettings({ ...database, [name]: value })).toThrow(name);
+  });
+
+  it('treats an empty voice key as not configured', () => {
+    expect(loadSettings({ ...database, LIGHTHOUSE_VOICE_API_KEY: '' }).voice.apiKey).toBeUndefined();
+  });
+
+  it.each(['http://api.example.test/v1', 'http://10.0.0.5/v1', 'ftp://127.0.0.1/v1'])(
+    'refuses the voice base url %s at startup',
+    (url) => {
+      expect(() => loadSettings({ ...database, LIGHTHOUSE_VOICE_BASE_URL: url })).toThrow('LIGHTHOUSE_VOICE_BASE_URL');
     },
   );
 });

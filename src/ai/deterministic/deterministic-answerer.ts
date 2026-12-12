@@ -1,17 +1,22 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InvestigationTools } from '../../mcp/investigation-tools.js';
+import { PersonKpiTools } from '../../mcp/person-kpi-tools.js';
 import type { UserContext } from '../../platform/auth/user-context.js';
 import { CLOCK, type Clock } from '../../platform/time/clock.js';
 import { DataFreshness } from '../data-freshness.js';
 import type { Answer, AnswerContext, InvestigationAnswerer } from '../investigation.types.js';
 import { AnalysisHandlers } from './analysis-handlers.js';
+import { mentionsAnotherPerson } from './answerable-intent.js';
+import { EmployeeHandlers } from './employee-handlers.js';
 import { FinanceHandlers } from './finance-handlers.js';
-import { detectIntent } from './intent-detector.js';
+import { ACTION_INTENTS, detectIntent, type Intent } from './intent-detector.js';
 import { detectLanguage } from './language.js';
 import { messagesFor, type Messages } from './messages.js';
+import { PersonKpiHandlers, type PersonKpiSource } from './person-kpi-handlers.js';
 import { ProposalHandlers } from './proposal-handlers.js';
-import { QueryRunner } from './query-runner.js';
+import { QueryRunner, ToolQueryError, type RowReader } from './query-runner.js';
 import { Question } from './question.js';
+import { TeamHandlers } from './team-handlers.js';
 import { TrainingHandlers } from './training-handlers.js';
 
 const DATE_LENGTH = 10;
@@ -24,6 +29,7 @@ export class DeterministicAnswerer implements InvestigationAnswerer {
     private readonly tools: InvestigationTools,
     private readonly freshness: DataFreshness,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly personKpis: PersonKpiTools,
   ) {}
 
   async answer(context: AnswerContext): Promise<Answer> {
@@ -36,12 +42,36 @@ export class DeterministicAnswerer implements InvestigationAnswerer {
     if (intent === undefined) return this.refusal(user, messages, false);
     if (!context.session.allowsTool('run_sql')) return this.refusal(user, messages, false);
     const runner = new QueryRunner(this.tools, context.session, context.signal);
-    const answer =
-      (await new AnalysisHandlers(runner, messages).handle(intent)) ??
-      (await new TrainingHandlers(runner, messages).handle(intent)) ??
-      (await new FinanceHandlers(runner, messages).handle(intent)) ??
-      (await new ProposalHandlers(runner, now.toISOString().slice(0, 10), messages, user.role).handle(intent, context.session.policy));
+    const answer = await this.handle(intent, runner, messages, now, user, context);
     return answer === undefined ? this.refusal(user, messages, false) : this.withFootnotes(answer, user, messages);
+  }
+
+  private async handle(
+    intent: Intent,
+    runner: RowReader,
+    messages: Messages,
+    now: Date,
+    user: UserContext,
+    context: AnswerContext,
+  ): Promise<Answer | undefined> {
+    try {
+      return (
+        (await new AnalysisHandlers(runner, messages).handle(intent)) ??
+        (await new EmployeeHandlers(runner, messages).handle(intent)) ??
+        (await new TeamHandlers(runner, messages).handle(intent)) ??
+        (await new TrainingHandlers(runner, messages).handle(intent)) ??
+        (await new PersonKpiHandlers(runner, messages, this.personKpiSource(context)).handle(intent)) ??
+        (await new FinanceHandlers(runner, messages).handle(intent)) ??
+        (await new ProposalHandlers(runner, now.toISOString().slice(0, 10), messages, user.role).handle(intent, context.session.policy))
+      );
+    } catch (error) {
+      if (error instanceof ToolQueryError && !ACTION_INTENTS.has(intent.name)) return { answer: messages.sourceUnavailable, evidence: [], usage: null };
+      throw error;
+    }
+  }
+
+  private personKpiSource({ session }: AnswerContext): PersonKpiSource | undefined {
+    return this.personKpis.available(session) ? { read: (personId) => this.personKpis.personKpis(session, { personId }) } : undefined;
   }
 
   private async withFootnotes(answer: Answer, user: UserContext, messages: Messages): Promise<Answer> {
@@ -59,9 +89,4 @@ export class DeterministicAnswerer implements InvestigationAnswerer {
       refused: true,
     };
   }
-}
-
-function mentionsAnotherPerson(user: UserContext, question: Question): boolean {
-  if (user.role === 'training') return false;
-  return question.emails().some((email) => email !== user.email.toLowerCase());
 }

@@ -66,8 +66,8 @@ export class ScopedQueryExecutor {
       await client.query(`SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT}'`);
       await client.query('SET LOCAL search_path = pg_catalog');
       await client.query(
-        "select set_config('lighthouse.person_email', $1, true), set_config('lighthouse.role', $2, true)",
-        [user.email, user.role],
+        "select set_config('lighthouse.person_email', $1, true), set_config('lighthouse.role', $2, true), set_config('lighthouse.scenario_id', $3, true)",
+        [user.email, user.role, user.scenarioId ?? ''],
       );
       const { rows } = await client.query<Record<string, unknown>>(
         `select * from (${sql}) q limit $1`,

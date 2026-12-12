@@ -26,7 +26,7 @@ left join lateral (
 left join lateral (
   select true as mandatory
   from compliance.obligation_result o
-  join analytics_scope.baseline_run b on b.run_id = o.run_id
+  join analytics_scope.scenario_run b on b.run_id = o.run_id
   where o.course_id = c.course_id
     and o.person_id in (select ca.person_id from analytics_scope.caller ca)
   limit 1

@@ -16,5 +16,7 @@ export async function createApplication(): Promise<Application> {
     logger: new NestLogger(new StructuredLogger(settings.environment)),
   });
   delete process.env.LIGHTHOUSE_MCP_DB_PASSWORD;
+  delete process.env.LIGHTHOUSE_VOICE_API_KEY;
+  delete process.env.LIGHTHOUSE_INSIGHTS_API_KEY;
   return { app, settings };
 }

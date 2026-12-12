@@ -1,3 +1,4 @@
+import { withoutScenario } from '../../platform/auth/user-context.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { InvestigationTools } from '../../mcp/investigation-tools.js';
 import { CLOCK, type Clock } from '../../platform/time/clock.js';
@@ -35,7 +36,7 @@ export class ProposalBuilder {
     const intent = proposalIntent(detectIntent(role, context.question, now));
     if (intent === undefined) return undefined;
     const handlers = new ProposalHandlers(
-      new QueryRunner(this.tools, context.session, context.signal),
+      new QueryRunner(this.tools, context.session, context.signal, withoutScenario(context.session.user)),
       now.toISOString().slice(0, 10),
       messagesFor(detectLanguage(new Question(context.question))),
       role,

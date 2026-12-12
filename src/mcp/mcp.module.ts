@@ -1,5 +1,10 @@
 import { Module } from '@nestjs/common';
+import { ActionRunner } from './action-runner.js';
+import { ActionToolRegistry } from './action-tool-registry.js';
 import { ActionTools } from './action-tools.js';
+import { CatalogActions } from './catalog-actions.js';
+import { ComplianceClient } from './compliance-client.js';
+import { DomainVocabulary } from './domain-vocabulary.js';
 import { InvestigationTools } from './investigation-tools.js';
 import { LearningClient } from './learning-client.js';
 import { McpBearerGuard } from './mcp-bearer.guard.js';
@@ -7,8 +12,11 @@ import { McpController } from './mcp.controller.js';
 import { McpDatabase } from './mcp-database.js';
 import { McpServerFactory } from './mcp-server-factory.js';
 import { McpSessionStore } from './mcp-session-store.js';
+import { PersonKpiTools } from './person-kpi-tools.js';
 import { SchemaCatalog } from './schema-catalog.js';
 import { ScopedQueryExecutor } from './scoped-query-executor.js';
+import { SelfServiceActions } from './self-service-actions.js';
+import { SettingsActions } from './settings-actions.js';
 import { SqlGuard } from './sql-guard.js';
 
 @Module({
@@ -18,13 +26,21 @@ import { SqlGuard } from './sql-guard.js';
     SqlGuard,
     ScopedQueryExecutor,
     SchemaCatalog,
+    DomainVocabulary,
     McpSessionStore,
     McpBearerGuard,
     InvestigationTools,
     LearningClient,
+    ComplianceClient,
+    PersonKpiTools,
+    ActionRunner,
     ActionTools,
+    SelfServiceActions,
+    CatalogActions,
+    SettingsActions,
+    ActionToolRegistry,
     McpServerFactory,
   ],
-  exports: [McpSessionStore, InvestigationTools, ScopedQueryExecutor, SqlGuard, SchemaCatalog],
+  exports: [McpSessionStore, InvestigationTools, PersonKpiTools, ActionTools, ScopedQueryExecutor, SqlGuard, SchemaCatalog, DomainVocabulary],
 })
 export class McpModule {}

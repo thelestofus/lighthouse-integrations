@@ -9,8 +9,9 @@ import type {
   RequestDecisionTarget,
 } from '../investigation.types.js';
 import { euro, markdownTable } from './answer-format.js';
+import { skillAllows } from './answerable-intent.js';
 import type { RolePolicy } from '../role-policy.js';
-import type { Intent, IntentName } from './intent-detector.js';
+import type { Intent } from './intent-detector.js';
 import type { Messages } from './messages.js';
 import { queries } from './queries.js';
 import { evidenceOf, text, type RowReader, type Row } from './query-runner.js';
@@ -18,15 +19,6 @@ import { evidenceOf, text, type RowReader, type Row } from './query-runner.js';
 const PENDING_VALIDATION = 'PENDING_VALIDATION';
 const FINANCE_STAGE = 'FINANCE';
 const PENDING = 'PENDING';
-
-const skillByIntent: Partial<Record<IntentName, RolePolicy['skills'][number]>> = {
-  REMIND_TEAM: 'REMINDER',
-  ACCEPT_RECOMMENDATIONS: 'ACCEPT_RECOMMENDATIONS',
-  REVIEW_CERTIFICATION: 'CERTIFICATION_REVIEW',
-  REVIEW_PAID_REQUEST: 'PAID_REQUEST_REVIEW',
-  DECIDE_REQUESTS: 'REQUEST_DECISIONS',
-  MANAGER_PENDING_REQUESTS: 'REQUEST_DECISIONS',
-};
 
 function groupByPerson(rows: Row[]): ReminderRecipient[] {
   const recipients = new Map<string, ReminderRecipient>();
@@ -80,8 +72,7 @@ export class ProposalHandlers {
   ) {}
 
   async handle(intent: Intent, policy?: RolePolicy): Promise<Answer | undefined> {
-    const skill = skillByIntent[intent.name];
-    if (policy && skill && !policy.skills.includes(skill)) return undefined;
+    if (!skillAllows(intent, policy)) return undefined;
     switch (intent.name) {
       case 'REMIND_TEAM':
         return this.reminder(intent.dueBy ?? '');

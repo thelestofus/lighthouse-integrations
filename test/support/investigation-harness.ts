@@ -63,15 +63,15 @@ export class InvestigationHarness {
     return new InvestigationHarness(app, tokens, clock);
   }
 
-  async ask(email: string, role: string, question: string, policy?: RolePolicy): Promise<request.Response> {
+  async ask(email: string, role: string, question: string, policy?: RolePolicy, scenarioId?: string): Promise<request.Response> {
     return request(this.app.getHttpServer())
       .post('/internal/ai/investigations')
       .set('Authorization', `Bearer ${await this.tokens.serviceToken()}`)
       .set('X-User-Authorization', `Bearer ${await this.userToken(email, role)}`)
-      .send({ question, policy });
+      .send({ question, policy, scenarioId });
   }
 
-  async askStream(email: string, role: string, question: string): Promise<request.Response> {
+  async askStream(email: string, role: string, question: string, policy?: RolePolicy): Promise<request.Response> {
     return request(this.app.getHttpServer())
       .post('/internal/ai/investigations/stream')
       .set('Authorization', `Bearer ${await this.tokens.serviceToken()}`)
@@ -85,7 +85,7 @@ export class InvestigationHarness {
         });
         response.on('end', () => done(null, text));
       })
-      .send({ question });
+      .send({ question, policy });
   }
 
   userToken(email: string, role: string): Promise<string> {

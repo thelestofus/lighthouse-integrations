@@ -1,16 +1,27 @@
 import type { Role } from '../../platform/auth/user-context.js';
+import { personKpiIntent } from './person-kpi-intent.js';
+import type { PersonKpiMetric } from './person-kpi-messages.js';
 import { Question } from './question.js';
 
 export type IntentName =
   | 'MY_OBLIGATIONS'
   | 'MY_OVERDUE'
   | 'MY_DUE_SOON'
+  | 'MY_PENDING_TRAININGS'
+  | 'MY_NEXT_DEADLINE'
+  | 'MY_COMPLIANCE'
+  | 'MY_RECOMMENDATIONS'
   | 'ACCEPT_RECOMMENDATIONS'
   | 'TEAM_AT_RISK'
+  | 'TEAM_NON_COMPLIANT'
+  | 'TEAM_AT_RISK_OR_NON_COMPLIANT'
+  | 'TEAM_COMPLIANCE'
+  | 'OVERDUE_TRAININGS'
   | 'TEAM_OVERDUE_RANKING'
   | 'TEAM_DUE_BEFORE'
   | 'REMIND_TEAM'
   | 'COMPLIANCE_BY_BU'
+  | 'BU_PEOPLE'
   | 'UNRESOLVED_IDENTITIES'
   | 'PAID_FOR_COMPLETED'
   | 'REVIEW_CERTIFICATION'
@@ -21,12 +32,19 @@ export type IntentName =
   | 'FINANCE_APPROVED'
   | 'REVIEW_PAID_REQUEST'
   | 'MANAGER_PENDING_REQUESTS'
-  | 'DECIDE_REQUESTS';
+  | 'DECIDE_REQUESTS'
+  | 'PERSON_KPI';
+
+export type PersonState = 'NON_COMPLIANT' | 'AT_RISK' | 'COMPLIANT';
 
 export interface Intent {
   readonly name: IntentName;
   readonly dueBy?: string;
   readonly targetId?: string;
+  readonly subject?: string;
+  readonly personState?: PersonState;
+  readonly metric?: PersonKpiMetric;
+  readonly personName?: string;
 }
 
 const WEEKDAYS = [
@@ -40,6 +58,8 @@ const WEEKDAYS = [
 ];
 const ISO_DATE = /\b(\d{4}-\d{2}-\d{2})\b/;
 const TARGET_ID = /\b(?:certification|request)\s+#?([a-z0-9][a-z0-9_-]{0,63})\b/i;
+const UNIT_NAME = /(?<![\p{L}\p{N}_])\p{Lu}[\p{Lu}\p{N}&]{1,9}(?![\p{L}\p{N}_])/gu;
+const TOPIC_ACRONYMS = new Set(['BU', 'IFCAM', 'EUR']);
 const DECISION_WORDS = [
   'approve',
   'reject',
@@ -81,18 +101,47 @@ function decisionIntent(question: Question, targetId: string | undefined): Inten
   return question.hasWord(...DECISION_WORDS) && targetId === undefined ? { name: 'DECIDE_REQUESTS' } : undefined;
 }
 
-function employeeIntent(question: Question): Intent | undefined {
-  if (question.hasStem('accept', 'aceit') && question.hasStem('recommend', 'recomend')) {
-    return { name: 'ACCEPT_RECOMMENDATIONS' };
-  }
+function isCountingOrComparing(question: Question): boolean {
+  return question.hasStem('quant') || question.hasWord('many', 'much', 'than', 'other', 'outr');
+}
+
+function recommendationIntent(question: Question): Intent | undefined {
+  if (!question.hasStem('recommend', 'recomend') || isCountingOrComparing(question)) return undefined;
+  return { name: question.hasStem('accept', 'aceit') ? 'ACCEPT_RECOMMENDATIONS' : 'MY_RECOMMENDATIONS' };
+}
+
+function deadlineIntent(question: Question): Intent | undefined {
+  const next = question.hasStem('next', 'proxim', 'seguinte');
+  return next && question.hasStem('deadline', 'prazo', 'due', 'venc', 'train', 'cours', 'curso', 'formac')
+    ? { name: 'MY_NEXT_DEADLINE' }
+    : undefined;
+}
+
+function obligationIntent(question: Question): Intent | undefined {
   const overdue = mentionsOverdue(question);
   const dueSoon = mentionsDueSoon(question);
   if (overdue && !dueSoon) return { name: 'MY_OVERDUE' };
   if (dueSoon && !overdue) return { name: 'MY_DUE_SOON' };
-  if (overdue || dueSoon || question.hasStem('due', 'pending', 'deadline', 'prazo', 'pendente')) {
-    return { name: 'MY_OBLIGATIONS' };
-  }
-  return undefined;
+  if (overdue || dueSoon) return { name: 'MY_OBLIGATIONS' };
+  if (question.hasStem('pending', 'pendente')) return { name: 'MY_PENDING_TRAININGS' };
+  return question.hasStem('due', 'deadline', 'prazo') ? { name: 'MY_OBLIGATIONS' } : undefined;
+}
+
+function employeeIntent(question: Question): Intent | undefined {
+  const recommendation = recommendationIntent(question);
+  if (recommendation !== undefined) return recommendation;
+  if (question.hasStem('complian', 'conform')) return { name: 'MY_COMPLIANCE' };
+  return deadlineIntent(question) ?? obligationIntent(question);
+}
+
+function teamStatusIntent(question: Question): Intent | undefined {
+  const atRisk = question.hasStem('risk', 'risco');
+  const negated = question.hasWord('non', 'nao', 'not') && question.hasStem('complian', 'conform');
+  const nonCompliant = mentionsOverdue(question) || question.hasWord('late', 'behind') || negated;
+  if (atRisk && nonCompliant) return { name: 'TEAM_AT_RISK_OR_NON_COMPLIANT' };
+  if (atRisk) return { name: 'TEAM_AT_RISK' };
+  if (nonCompliant) return { name: 'TEAM_NON_COMPLIANT' };
+  return question.hasStem('complian', 'conform') ? { name: 'TEAM_COMPLIANCE' } : undefined;
 }
 
 function managerIntent(question: Question, today: Date): Intent | undefined {
@@ -111,13 +160,40 @@ function managerIntent(question: Question, today: Date): Intent | undefined {
   if (question.hasStem('pending', 'wait', 'aguard', 'pendente') && question.hasStem('request', 'pedido', 'solicita')) {
     return { name: 'MANAGER_PENDING_REQUESTS' };
   }
-  if (mentionsOverdue(question) || question.hasStem('risk', 'risco') || question.hasWord('late', 'behind')) {
-    return { name: 'TEAM_AT_RISK' };
+  return teamStatusIntent(question);
+}
+
+function asksForPeople(question: Question): boolean {
+  return question.hasStem('people', 'person', 'pessoa', 'employee', 'colaborador', 'funcionari', 'member', 'membro') || question.hasWord('who', 'quem');
+}
+
+function namesBusinessUnit(question: Question): boolean {
+  if (question.hasWord('bu', 'bus') || question.hasStem('unidade') || question.hasPhrase('business unit')) return true;
+  return (question.original.match(UNIT_NAME) ?? []).some((token) => !TOPIC_ACRONYMS.has(token));
+}
+
+function groupsByBusinessUnit(question: Question): boolean {
+  return question.hasWord('por', 'per', 'by', 'each', 'cada') || question.hasStem('rate', 'taxa');
+}
+
+function personStateOf(question: Question): PersonState | undefined {
+  if (question.hasStem('overdue', 'atras', 'vencid') || question.hasPhrase('non-compliant', 'non compliant', 'noncompliant', 'nao conform')) {
+    return 'NON_COMPLIANT';
   }
-  return undefined;
+  if (question.hasStem('risk', 'risco')) return 'AT_RISK';
+  return question.hasWord('compliant', 'conforme', 'conformes') ? 'COMPLIANT' : undefined;
+}
+
+function businessUnitPeopleIntent(question: Question): Intent | undefined {
+  if (!asksForPeople(question) || !namesBusinessUnit(question) || groupsByBusinessUnit(question)) return undefined;
+  if (question.hasStem('request', 'pedido')) return undefined;
+  const personState = personStateOf(question);
+  return { name: 'BU_PEOPLE', subject: question.original, ...(personState === undefined ? {} : { personState }) };
 }
 
 function trainingIntent(question: Question): Intent | undefined {
+  const personKpi = personKpiIntent(question);
+  if (personKpi !== undefined) return personKpi;
   const targetId = TARGET_ID.exec(question.original)?.[1];
   const about = (...stems: string[]) => question.hasStem(...stems);
   const decision = decisionIntent(question, targetId);
@@ -127,7 +203,10 @@ function trainingIntent(question: Question): Intent | undefined {
   }
   if (about('paid', 'pago') && about('completed', 'already', 'conclu')) return { name: 'PAID_FOR_COMPLETED' };
   if (about('identit', 'unresolved')) return { name: 'UNRESOLVED_IDENTITIES' };
-  if (about('sync', 'sincroniz') && about('chang', 'mud', 'alter')) return { name: 'IFCAM_LAST_SYNC' };
+  if (about('sync', 'sincroniz', 'ifcam') && about('chang', 'mud', 'alter', 'exception', 'excec')) return { name: 'IFCAM_LAST_SYNC' };
+  const people = businessUnitPeopleIntent(question);
+  if (people !== undefined) return people;
+  if (about('overdue', 'atras', 'vencid')) return { name: 'OVERDUE_TRAININGS' };
   if (about('request', 'pedido') && about('business', 'unidade')) return { name: 'REQUESTS_BY_BU' };
   if (about('wait', 'await', 'aguard', 'pending', 'pendente') && about('training', 'formac')) {
     return { name: 'REQUESTS_AT_TRAINING' };

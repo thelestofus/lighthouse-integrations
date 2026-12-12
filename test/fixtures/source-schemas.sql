@@ -43,7 +43,11 @@ create table compliance.person_result (
     primary_bu text,
     bu_supported boolean not null default true,
     manager_person_id uuid references compliance.person (id),
-    state text not null
+    state text not null,
+    obligations integer not null default 0,
+    non_compliant integer not null default 0,
+    at_risk integer not null default 0,
+    compliant_count integer not null default 0
 );
 
 create table compliance.learning_activity (
@@ -156,13 +160,14 @@ create table learning.course (
 create table learning.training_request (
     request_id text primary key,
     requester_person_id uuid not null,
-    course_id text not null references learning.course (course_id),
+    course_id text references learning.course (course_id),
     request_date date not null,
     cost_eur numeric(12, 2) not null,
     state text not null,
     stage text,
     updated_at timestamptz not null,
-    version bigint not null
+    version bigint not null,
+    certification_id text
 );
 
 create table learning.approval_decision (
@@ -182,7 +187,8 @@ create table learning.certification (
     evidence_reference text,
     evidence_object_key text,
     updated_at timestamptz not null,
-    version bigint not null
+    version bigint not null,
+    role_relevant boolean not null default true
 );
 
 create table learning.assignment (

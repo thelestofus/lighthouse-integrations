@@ -24,6 +24,11 @@ export const TEST_SETTINGS: Settings = {
   redis: { host: '127.0.0.1', port: 1, sentinels: [] },
   ai: {
     model: 'test-model',
+    routes: {
+      light: { model: 'test-light', effort: 'low' },
+      standard: { model: 'test-standard', effort: 'medium' },
+      deep: { model: 'test-deep', effort: 'high' },
+    },
     mcpUrl: 'http://127.0.0.1:1/internal/mcp',
     limits: {
       userMaxPerWindow: 10,
@@ -34,6 +39,19 @@ export const TEST_SETTINGS: Settings = {
       maxToolCalls: 12,
       maxOutputTokens: 20000,
     },
+  },
+  voice: {
+    model: 'test-transcribe',
+    speech: { model: 'test-tts', voice: 'test-voice' },
+    intent: { model: 'test-intent', timeoutMs: 6000 },
+    baseUrl: 'http://127.0.0.1:1',
+    timeoutMs: 15000,
+    limits: { userMaxPerWindow: 30, speechUserMaxPerWindow: 60, intentUserMaxPerWindow: 120, windowSeconds: 60 },
+  },
+  insights: {
+    baseUrl: 'http://127.0.0.1:1',
+    timeoutMs: 30000,
+    limits: { userMaxPerWindow: 40, windowSeconds: 60 },
   },
 };
 

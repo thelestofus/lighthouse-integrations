@@ -1,5 +1,6 @@
 import type { InvestigationSession } from '../../mcp/investigation-session.js';
 import type { InvestigationTools } from '../../mcp/investigation-tools.js';
+import type { UserContext } from '../../platform/auth/user-context.js';
 import type { EvidenceRef } from '../investigation.types.js';
 
 export type Row = Record<string, unknown>;
@@ -39,11 +40,12 @@ export class QueryRunner implements RowReader {
     private readonly tools: InvestigationTools,
     private readonly session: InvestigationSession,
     private readonly signal: AbortSignal,
+    private readonly user: UserContext = session.user,
   ) {}
 
   async rows(sql: string): Promise<Row[]> {
     if (this.signal.aborted) throw new InvestigationAbortedError();
-    const result = await this.tools.runSql(this.session, sql);
+    const result = await this.tools.runSql(this.session, sql, this.user);
     if (result.outcome !== 'success') throw new ToolQueryError(result.outcome);
     return result.payload.rows as Row[];
   }

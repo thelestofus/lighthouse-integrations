@@ -1,5 +1,6 @@
-import { readToolNames } from './role-policy.js';
 import type { CodexOptions, ThreadOptions } from '@openai/codex-sdk';
+import type { ReasoningEffort } from '../platform/config/model-routes.js';
+import { readToolNames } from './role-policy.js';
 
 export const MCP_SERVER_NAME = 'lighthouse';
 export const MCP_BEARER_ENV_VAR = 'LIGHTHOUSE_MCP_SESSION_BEARER';
@@ -49,9 +50,10 @@ export function codexConfig(mcpUrl: string, localChatGpt = false, tools?: readon
   };
 }
 
-export function threadOptions(model: string, workingDirectory: string): ThreadOptions {
+export function threadOptions(model: string, workingDirectory: string, effort?: ReasoningEffort): ThreadOptions {
   return {
     model,
+    ...(effort === undefined ? {} : { modelReasoningEffort: effort }),
     workingDirectory,
     skipGitRepoCheck: true,
     sandboxMode: 'read-only',

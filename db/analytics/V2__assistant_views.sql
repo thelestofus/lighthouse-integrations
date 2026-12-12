@@ -4,10 +4,10 @@ select tr.request_id as id,
        n.display_name as person_name,
        coalesce((select case when pr.bu_supported and pr.primary_bu is not null then pr.primary_bu else 'Unknown' end
                    from compliance.person_result pr
-                   join analytics_scope.baseline_run b on b.run_id = pr.run_id
+                   join analytics_scope.scenario_run b on b.run_id = pr.run_id
                   where pr.person_id = tr.requester_person_id), 'Unknown') as business_unit,
        tr.course_id,
-       c.title as course_title,
+       coalesce(c.title, rc.name) as course_title,
        tr.cost_eur,
        tr.cost_eur > 0 as paid,
        tr.state,
@@ -18,9 +18,12 @@ select tr.request_id as id,
                 where fd.request_id = tr.request_id and fd.stage = 'FINANCE' and fd.decision = 'APPROVE') as approved_by_finance,
        tr.version,
        'learning:request:' || tr.request_id as source_ref,
-       c.duration_hours
+       c.duration_hours,
+       tr.certification_id,
+       rc.name as certification_name
 from learning.training_request tr
-join learning.course c on c.course_id = tr.course_id
+left join learning.course c on c.course_id = tr.course_id
+left join learning.certification rc on rc.certification_id = tr.certification_id
 left join analytics_scope.person_names n on n.person_id = tr.requester_person_id
 where case current_setting('lighthouse.role', true)
         when 'training' then true
@@ -51,7 +54,7 @@ from (
          case when pr.bu_supported and pr.primary_bu is not null then pr.primary_bu else 'Unknown' end as bucket,
          count(*) as people
   from compliance.person_result pr
-  join analytics_scope.baseline_run b on b.run_id = pr.run_id
+  join analytics_scope.scenario_run b on b.run_id = pr.run_id
   where pr.active
   group by pr.run_id, case when pr.bu_supported and pr.primary_bu is not null then pr.primary_bu else 'Unknown' end
 ) u
@@ -93,9 +96,9 @@ comment on view analytics.training_requests is 'All training requests, paid or f
 comment on column analytics.training_requests.id is 'Request id used as evidence id.';
 comment on column analytics.training_requests.requester_person_id is 'Person who asked for the course.';
 comment on column analytics.training_requests.person_name is 'Display name of the requester from the HR record.';
-comment on column analytics.training_requests.business_unit is 'Primary business unit of the requester in the baseline run, or Unknown.';
-comment on column analytics.training_requests.course_id is 'Requested course identifier.';
-comment on column analytics.training_requests.course_title is 'Requested course title.';
+comment on column analytics.training_requests.business_unit is 'Primary business unit of the requester in the selected scenario run, or Unknown.';
+comment on column analytics.training_requests.course_id is 'Requested course identifier; null for a certification request.';
+comment on column analytics.training_requests.course_title is 'Requested course title, or the certification name for a certification request.';
 comment on column analytics.training_requests.cost_eur is 'Cost of the course in euros; zero for a free request.';
 comment on column analytics.training_requests.paid is 'True when the cost is above zero.';
 comment on column analytics.training_requests.state is 'Request state: PENDING, APPROVED, REJECTED or IMPLEMENTED.';
@@ -105,7 +108,7 @@ comment on column analytics.training_requests.approved_by_finance is 'True when 
 comment on column analytics.training_requests.version is 'Request version for optimistic concurrency.';
 comment on column analytics.training_requests.source_ref is 'Provenance reference of the request.';
 
-comment on view analytics.business_unit_compliance is 'Business unit rows of the Compliance dashboard for the baseline run: employee compliance rate (compliant people / people with obligations) and obligation compliance rate (compliant obligations / obligations). A zero total means the rate is not available. Visible to Training only.';
+comment on view analytics.business_unit_compliance is 'Business unit rows of the Compliance dashboard for the selected scenario run (baseline by default): employee compliance rate (compliant people / people with obligations) and obligation compliance rate (compliant obligations / obligations). A zero total means the rate is not available. Visible to Training only.';
 comment on column analytics.business_unit_compliance.id is 'Business unit name used as evidence id.';
 comment on column analytics.business_unit_compliance.bu is 'Business unit bucket, Unknown when the unit is not supported.';
 comment on column analytics.business_unit_compliance.people is 'Active people in the business unit.';
@@ -115,7 +118,7 @@ comment on column analytics.business_unit_compliance.employee_rate is 'Employee 
 comment on column analytics.business_unit_compliance.obligation_compliant is 'Compliant obligations.';
 comment on column analytics.business_unit_compliance.obligation_total is 'Obligations considered; zero when none.';
 comment on column analytics.business_unit_compliance.obligation_rate is 'Obligation compliance percentage, null when obligation_total is zero.';
-comment on column analytics.business_unit_compliance.reference_date is 'Reference date of the baseline calculation run.';
+comment on column analytics.business_unit_compliance.reference_date is 'Reference date of the selected scenario calculation run.';
 comment on column analytics.business_unit_compliance.source_ref is 'Provenance reference of the rate result.';
 
 comment on view analytics.ifcam_syncs is 'IFCAM directory synchronizations with the counts of each change type. Visible to Training only.';
@@ -149,3 +152,5 @@ grant select on
 to lighthouse_mcp;
 
 comment on column analytics.training_requests.duration_hours is 'Expected duration of the requested course in hours from the Lighthouse catalogue; null when the catalogue has no duration.';
+comment on column analytics.training_requests.certification_id is 'Requested certification identifier; null for a course request.';
+comment on column analytics.training_requests.certification_name is 'Name of the requested certification; null for a course request.';

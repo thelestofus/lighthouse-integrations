@@ -1,4 +1,6 @@
 import type { InvestigationSession, ToolCallRecord } from '../mcp/investigation-session.js';
+import type { ModelTier, ReasoningEffort } from '../platform/config/model-routes.js';
+import type { ActionToolName } from './role-policy.js';
 
 export type InvestigationMode = 'model' | 'deterministic';
 
@@ -11,7 +13,23 @@ export interface EvidenceRef {
 
 export interface TokenUsage {
   readonly inputTokens: number;
+  readonly cachedInputTokens: number;
   readonly outputTokens: number;
+  readonly reasoningOutputTokens: number;
+}
+
+export type RouteTier = 'deterministic' | ModelTier;
+
+export interface InvestigationRoute {
+  readonly tier: RouteTier;
+  readonly model: string | null;
+  readonly effort: ReasoningEffort | null;
+  readonly reasons: readonly string[];
+}
+
+export interface ModelSelection {
+  readonly model: string;
+  readonly effort?: ReasoningEffort;
 }
 
 export interface ReminderCourse {
@@ -111,6 +129,8 @@ export interface AnswerContext {
   readonly session: InvestigationSession;
   readonly bearer: string;
   readonly signal: AbortSignal;
+  readonly actionTools: readonly ActionToolName[];
+  readonly model?: ModelSelection;
 }
 
 export interface InvestigationAnswerer {
@@ -126,6 +146,7 @@ export interface InvestigationResponse {
   readonly dataAsOf: string | null;
   readonly toolCalls: readonly ToolCallRecord[];
   readonly usage: TokenUsage | null;
+  readonly route?: InvestigationRoute;
   readonly followUps?: readonly string[];
   readonly proposal?: Proposal;
 }

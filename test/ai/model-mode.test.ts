@@ -4,13 +4,16 @@ import type { INestApplication } from '@nestjs/common';
 import { existsSync, readdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Usage } from '@openai/codex-sdk';
 import type { CodexFactory } from '../../src/ai/codex-agent-runner.js';
+import type { RolePolicy } from '../../src/ai/role-policy.js';
 import { MCP_BEARER_ENV_VAR } from '../../src/ai/codex-thread-config.js';
 import { McpSessionStore } from '../../src/mcp/mcp-session-store.js';
 import type { UserContext } from '../../src/platform/auth/user-context.js';
 import { FixtureDatabase } from '../support/fixture-database.js';
 import { InvestigationHarness } from '../support/investigation-harness.js';
 import { LogCapture } from '../support/log-capture.js';
+import { TEST_SECTIONS, testSections } from '../support/prompt-sections.js';
 import { RedisFixture } from '../support/redis-container.js';
 import request from 'supertest';
 
@@ -18,6 +21,10 @@ const API_KEY = 'sk-synthetic-test-key';
 const DATABASE_SECRET = 'synthetic-database-secret';
 const OBLIGATION_ONE = '00000000-0000-0000-0000-00000000b001';
 const OBLIGATION_TWO = '00000000-0000-0000-0000-00000000b002';
+const READ_TOOLS: RolePolicy['tools'] = ['list_views', 'describe_view', 'run_sql', 'get_evidence'];
+const ALL_SKILLS: RolePolicy['skills'] = ['REMINDER', 'ACCEPT_RECOMMENDATIONS', 'CERTIFICATION_REVIEW', 'PAID_REQUEST_REVIEW', 'REQUEST_DECISIONS'];
+const MODEL_POLICY: RolePolicy = { enabled: true, model: 'default', prompt: '', skills: ALL_SKILLS, tools: READ_TOOLS, sections: TEST_SECTIONS };
+const AUTO_POLICY: RolePolicy = { ...MODEL_POLICY, model: 'auto', skills: [] };
 
 function person(email: string, role: UserContext['role']): UserContext {
   return { subject: `subject-${email}`, username: email, email, role };
@@ -51,20 +58,22 @@ describe('model mode with a fake Codex client', () => {
   let app: INestApplication;
   let mcpUrl: string;
   let factoryCalls: { options: Parameters<CodexFactory>[0]; threadOptions: Record<string, unknown> }[];
-  let behavior: (bearer: string) => Promise<{ finalResponse: string; usage: { input_tokens: number; output_tokens: number } | null }>;
+  let prompts: string[];
+  let behavior: (bearer: string) => Promise<{ finalResponse: string; usage: Partial<Usage> & { input_tokens: number; output_tokens: number } | null }>;
   let workingDirectoriesSeen: { path: string; entries: string[] }[];
 
   const fakeFactory: CodexFactory = (options) => ({
     startThread: (threadOptions = {}) => {
       factoryCalls.push({ options, threadOptions: threadOptions as Record<string, unknown> });
       return {
-        run: async () => {
+        run: async (input) => {
+          prompts.push(String(input));
           const directory = String(threadOptions.workingDirectory);
           workingDirectoriesSeen.push({ path: directory, entries: readdirSync(directory) });
           const turn = await behavior(bearerOf(options));
           return {
             finalResponse: turn.finalResponse,
-            usage: turn.usage === null ? null : { ...turn.usage, cached_input_tokens: 0, cache_write_input_tokens: 0, reasoning_output_tokens: 0 },
+            usage: turn.usage === null ? null : { cached_input_tokens: 0, cache_write_input_tokens: 0, reasoning_output_tokens: 0, ...turn.usage },
           };
         },
       };
@@ -96,6 +105,7 @@ describe('model mode with a fake Codex client', () => {
     await redis.flush();
     capture.reset();
     factoryCalls = [];
+    prompts = [];
     workingDirectoriesSeen = [];
     vi.stubEnv('LIGHTHOUSE_MCP_DB_PASSWORD', DATABASE_SECRET);
     vi.stubEnv('LIGHTHOUSE_MCP_DB_URL', `postgresql://user:${DATABASE_SECRET}@db.test/x`);
@@ -115,7 +125,7 @@ describe('model mode with a fake Codex client', () => {
             { label: 'Invented', view: 'people', rowIds: ['1'], sourceRefs: [] },
           ],
         }),
-        usage: { input_tokens: 120, output_tokens: 80 },
+        usage: { input_tokens: 120, cached_input_tokens: 64, output_tokens: 80, reasoning_output_tokens: 24 },
       };
     };
   });
@@ -125,7 +135,7 @@ describe('model mode with a fake Codex client', () => {
   });
 
   it('runs the model through the MCP session of the person and reports usage', async () => {
-    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
 
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({
@@ -134,8 +144,9 @@ describe('model mode with a fake Codex client', () => {
       evidence: [{ label: 'Obligations', view: 'obligations', rowIds: [OBLIGATION_ONE, OBLIGATION_TWO], sourceRefs: [] }],
       dataAsOf: '2030-06-01T08:00:00.000Z',
       toolCalls: [{ tool: 'run_sql', outcome: 'success', rows: 2 }],
-      usage: { inputTokens: 120, outputTokens: 80 },
+      usage: { inputTokens: 120, cachedInputTokens: 64, outputTokens: 80, reasoningOutputTokens: 24 },
     });
+    expect(response.body).not.toHaveProperty('route');
     expect(capture.byOperation('ai.investigation')).toEqual([
       expect.objectContaining({
         mode: 'model',
@@ -143,16 +154,141 @@ describe('model mode with a fake Codex client', () => {
         outcome: 'answered',
         toolCalls: 1,
         inputTokens: 120,
+        cachedInputTokens: 64,
         outputTokens: 80,
+        reasoningOutputTokens: 24,
       }),
     ]);
+    expect(capture.byOperation('ai.investigation')[0]).not.toHaveProperty('tier');
+    expect(capture.byOperation('ai.investigation')[0]).not.toHaveProperty('effort');
     expect(response.body.evidence).toHaveLength(1);
     expect(capture.byOperation('ai.evidence')).toEqual([expect.objectContaining({ droppedEvidence: 2 })]);
     expect(capture.raw()).not.toContain(API_KEY);
   });
 
+  it('runs a light question in auto mode on the light route with its reasoning effort', async () => {
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many courses do I have?', AUTO_POLICY);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      mode: 'model',
+      route: { tier: 'light', model: 'test-light', effort: 'low', reasons: ['short_fact'] },
+      usage: { inputTokens: 120, cachedInputTokens: 64, outputTokens: 80, reasoningOutputTokens: 24 },
+    });
+    expect(factoryCalls).toHaveLength(1);
+    expect(factoryCalls[0]?.threadOptions).toMatchObject({ model: 'test-light', modelReasoningEffort: 'low' });
+    expect(capture.byOperation('ai.investigation')).toEqual([
+      expect.objectContaining({
+        mode: 'model',
+        model: 'test-light',
+        tier: 'light',
+        effort: 'low',
+        outcome: 'answered',
+        inputTokens: 120,
+        cachedInputTokens: 64,
+        outputTokens: 80,
+        reasoningOutputTokens: 24,
+      }),
+    ]);
+  });
+
+  it.each([
+    ['How many courses per business unit?', 'standard', 'test-standard', 'medium'],
+    ['Why is my compliance so low compared to last year?', 'deep', 'test-deep', 'high'],
+  ] as const)('runs "%s" in auto mode on the %s route', async (question, tier, model, effort) => {
+    const response = await harness.ask('report.a@example.test', 'employee', question, AUTO_POLICY);
+
+    expect(response.body.route).toMatchObject({ tier, model, effort });
+    expect(factoryCalls[0]?.threadOptions).toMatchObject({ model, modelReasoningEffort: effort });
+  });
+
+  it('answers a known question in auto mode without calling the model', async () => {
+    const response = await harness.ask('report.a@example.test', 'employee', 'Which of my courses are overdue?', AUTO_POLICY);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      mode: 'deterministic',
+      usage: null,
+      route: { tier: 'deterministic', model: null, effort: null, reasons: ['known_intent'] },
+    });
+    expect(factoryCalls).toEqual([]);
+    const [log] = capture.byOperation('ai.investigation');
+    expect(log).toMatchObject({ mode: 'deterministic', tier: 'deterministic', outcome: 'answered' });
+    expect(log).not.toHaveProperty('model');
+    expect(log).not.toHaveProperty('effort');
+  });
+
+  it('gives the model the resolved sections of the request with the compact view catalog', async () => {
+    const policy: RolePolicy = { ...AUTO_POLICY, model: 'selected-model', sections: testSections({ formatting: 'Distinctive formatting rule.', example: '' }) };
+
+    await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', policy);
+
+    const [prompt] = prompts;
+    expect(prompt).toContain('Identity for role employee.\n\nRules part.\n\nInvestigation part.\n\nCatalog part.\nanalytics.');
+    expect(prompt).toMatch(/^analytics\.obligations: id \S+, /m);
+    expect(prompt).toContain('Distinctive formatting rule.\n\nFollow-ups part.\n\nQuestion:');
+    expect(prompt).not.toContain('Example part.');
+    expect(prompt).not.toContain('Actions part');
+  });
+
+  it('refuses a model answer without a policy with 400 before calling the model', async () => {
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+
+    expect(response.status).toBe(400);
+    expect(response.headers['content-type']).toContain('application/problem+json');
+    expect(response.body.detail).toBe(
+      'policy.sections is required and must contain exactly the keys identity, rules, actions, investigation, catalog, formatting, follow-ups, example, each a string of up to 8000 characters',
+    );
+    expect(factoryCalls).toEqual([]);
+  });
+
+  it('lists the views of the assistant topics in the catalog prompt of every role', async () => {
+    const policy: RolePolicy = { ...AUTO_POLICY, model: 'selected-model' };
+
+    await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', policy);
+    await harness.ask('manager.one@example.test', 'manager', 'How many obligations do my reports have?', policy);
+    await harness.ask('training.one@example.test', 'training', 'How many obligations are there?', policy);
+
+    for (const prompt of prompts.slice(-3)) {
+      for (const view of ['compliance_run', 'personal_compliance', 'team_compliance', 'overdue_trainings', 'business_unit_compliance', 'ifcam_syncs']) {
+        expect(prompt).toMatch(new RegExp(`^analytics\\.${view}: id \\S+, `, 'm'));
+      }
+    }
+  });
+
+  it('names the business units for Training and the course providers for every role so misspelled names can be matched', async () => {
+    const policy: RolePolicy = { ...AUTO_POLICY, model: 'selected-model' };
+
+    await harness.ask('training.one@example.test', 'training', 'Who in the business unit Opps is at risk?', policy);
+    await harness.ask('report.a@example.test', 'employee', 'Which IFCM courses can I take?', policy);
+
+    const [training, employee] = prompts.slice(-2);
+    expect(training).toContain('Business unit names (business_unit_people.business_unit, business_unit_compliance.bu): finance, ops, training\nCourse providers (courses.provider): IFCAM\nThe question may misspell these names');
+    expect(employee).not.toContain('Business unit names');
+    expect(employee).toContain('Course providers (courses.provider): IFCAM\nThe question may misspell these names');
+  });
+
+  it('refuses a model route in auto mode without model authentication but still answers known questions', async () => {
+    const unauthenticated = await InvestigationHarness.create(
+      capture,
+      database.mcpDatabase(capture.logger),
+      await redis.connection(capture.logger),
+      { codexFactory: fakeFactory },
+    );
+    try {
+      const routed = await unauthenticated.ask('report.a@example.test', 'employee', 'How many courses do I have?', AUTO_POLICY);
+      const known = await unauthenticated.ask('report.a@example.test', 'employee', 'Which of my courses are overdue?', AUTO_POLICY);
+
+      expect([routed.status, known.status]).toEqual([503, 200]);
+      expect(known.body.route).toMatchObject({ tier: 'deterministic' });
+      expect(factoryCalls).toEqual([]);
+    } finally {
+      await unauthenticated.close();
+    }
+  });
+
   it('enforces the published model, proposal and tool permissions', async () => {
-    const policy = { enabled: true, model: 'selected-model', prompt: 'Use plain language', skills: [], tools: ['list_views' as const] };
+    const policy = { enabled: true, model: 'selected-model', prompt: 'Use plain language', skills: [], tools: ['list_views' as const], sections: TEST_SECTIONS };
     behavior = async () => {
       return { finalResponse: JSON.stringify({ answer: 'OK', evidence: [] }), usage: null };
     };
@@ -178,7 +314,7 @@ describe('model mode with a fake Codex client', () => {
   });
 
   it('gives the agent only PATH, HOME and the OpenAI credential and an isolated workspace', async () => {
-    await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
 
     const [call] = factoryCalls;
     const env = call?.options.env ?? {};
@@ -194,6 +330,7 @@ describe('model mode with a fake Codex client', () => {
       webSearchMode: 'disabled',
       skipGitRepoCheck: true,
     });
+    expect(call?.threadOptions).not.toHaveProperty('modelReasoningEffort');
     const [workspace] = workingDirectoriesSeen;
     expect(workspace?.entries).toEqual([]);
     expect(existsSync(String(workspace?.path))).toBe(false);
@@ -209,7 +346,7 @@ describe('model mode with a fake Codex client', () => {
       { auth: { codexHome: '/test/codex' }, codexFactory: fakeFactory },
     );
     try {
-      const response = await local.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+      const response = await local.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
       expect(response.status).toBe(200);
       expect(response.body.mode).toBe('model');
       const options = factoryCalls[0]?.options;
@@ -249,7 +386,7 @@ describe('model mode with a fake Codex client', () => {
       return { finalResponse: JSON.stringify({ answer: 'ok', evidence: [] }), usage: null };
     };
 
-    await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
     const afterwards = await request(mcpUrl.replace('/internal/mcp', '')).post('/internal/mcp').set('Authorization', `Bearer ${bearer}`).send({});
 
     expect(afterwards.status).toBe(401);
@@ -263,7 +400,7 @@ describe('model mode with a fake Codex client', () => {
       return { finalResponse: JSON.stringify({ answer: 'done', evidence: [] }), usage: null };
     };
 
-    const response = await harness.ask('report.a@example.test', 'employee', 'Keep querying');
+    const response = await harness.ask('report.a@example.test', 'employee', 'Keep querying', MODEL_POLICY);
 
     expect(response.body.toolCalls).toHaveLength(14);
     const outcomes = response.body.toolCalls.map((call: { outcome: string }) => call.outcome);
@@ -274,16 +411,16 @@ describe('model mode with a fake Codex client', () => {
   it('refuses an answer that exceeds the output token budget', async () => {
     behavior = async () => ({ finalResponse: '{}', usage: { input_tokens: 10, output_tokens: 501 } });
 
-    const response = await harness.ask('report.a@example.test', 'employee', 'Write a very long answer');
+    const response = await harness.ask('report.a@example.test', 'employee', 'Write a very long answer', MODEL_POLICY);
 
     expect(response.status).toBe(200);
     expect(response.body.evidence).toEqual([]);
-    expect(response.body.usage).toEqual({ inputTokens: 10, outputTokens: 501 });
+    expect(response.body.usage).toEqual({ inputTokens: 10, cachedInputTokens: 0, outputTokens: 501, reasoningOutputTokens: 0 });
     expect(capture.byOperation('ai.investigation')[0]).toMatchObject({ outcome: 'refused', outputTokens: 501 });
   });
 
   it('adds an action proposal built from scoped tool results to a model answer', async () => {
-    const response = await harness.ask('manager.one@example.test', 'manager', 'Remind who has a course due by Friday');
+    const response = await harness.ask('manager.one@example.test', 'manager', 'Remind who has a course due by Friday', MODEL_POLICY);
 
     expect(response.body.proposal).toMatchObject({
       type: 'REMINDER',
@@ -300,21 +437,21 @@ describe('model mode with a fake Codex client', () => {
       }),
       usage: null,
     });
-    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
     expect(response.status).toBe(200);
     expect(response.body.followUps).toEqual(['Which of them are free?', 'Who recommended C00221?', 'When is CA due?']);
   });
 
   it('omits follow-up questions when the model gives none', async () => {
     behavior = async () => ({ finalResponse: JSON.stringify({ answer: 'ok', evidence: [], followUps: [] }), usage: null });
-    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
     expect(response.body).not.toHaveProperty('followUps');
   });
 
   it('answers 502 and logs failed when the model output is not the required JSON', async () => {
     behavior = async () => ({ finalResponse: 'not json', usage: null });
 
-    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
 
     expect(response.status).toBe(502);
     expect(capture.byOperation('ai.investigation')).toEqual([
@@ -331,7 +468,7 @@ describe('model mode with a fake Codex client', () => {
     );
     behavior = () => new Promise(() => undefined);
 
-    const response = await timedHarness.ask('report.a@example.test', 'employee', 'Take forever');
+    const response = await timedHarness.ask('report.a@example.test', 'employee', 'Take forever', MODEL_POLICY);
     await timedHarness.close();
 
     expect(response.status).toBe(504);
@@ -349,7 +486,7 @@ describe('model mode with a fake Codex client', () => {
     );
     behavior = () => new Promise(() => undefined);
 
-    const response = await timedHarness.askStream('report.a@example.test', 'employee', 'Take forever');
+    const response = await timedHarness.askStream('report.a@example.test', 'employee', 'Take forever', MODEL_POLICY);
     await timedHarness.close();
 
     expect(response.status).toBe(200);
@@ -364,7 +501,7 @@ describe('model mode with a fake Codex client', () => {
       { auth: { apiKey: API_KEY }, codexFactory: fakeFactory },
     );
 
-    const response = await brokenHarness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const response = await brokenHarness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
     await brokenHarness.close();
 
     expect(response.status).toBe(429);
@@ -379,10 +516,10 @@ describe('model mode with a fake Codex client', () => {
       { auth: { apiKey: API_KEY }, codexFactory: fakeFactory, limits: { timeoutMs: 50 } },
     );
     behavior = () => new Promise(() => undefined);
-    const timedOut = await timedHarness.ask('report.a@example.test', 'employee', 'Take forever');
+    const timedOut = await timedHarness.ask('report.a@example.test', 'employee', 'Take forever', MODEL_POLICY);
     behavior = async () => ({ finalResponse: JSON.stringify({ answer: 'ok', evidence: [] }), usage: null });
 
-    const next = await timedHarness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const next = await timedHarness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
     await timedHarness.close();
 
     expect([timedOut.status, next.status]).toEqual([504, 200]);
@@ -391,10 +528,10 @@ describe('model mode with a fake Codex client', () => {
   it('releases the slot after a failure so a new investigation is admitted', async () => {
     const quick = behavior;
     behavior = async () => ({ finalResponse: 'not json', usage: null });
-    const failed = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const failed = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
     behavior = quick;
 
-    const next = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const next = await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
 
     expect([failed.status, next.status]).toEqual([502, 200]);
   });
@@ -411,10 +548,10 @@ describe('model mode with a fake Codex client', () => {
       new Promise((resolve) => {
         release = () => resolve({ finalResponse: JSON.stringify({ answer: 'ok', evidence: [] }), usage: null });
       });
-    const first = limited.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    const first = limited.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
     await vi.waitFor(() => expect(factoryCalls).toHaveLength(1));
 
-    const second = await limited.ask('manager.two@example.test', 'manager', 'How many obligations do I have?');
+    const second = await limited.ask('manager.two@example.test', 'manager', 'How many obligations do I have?', MODEL_POLICY);
     release();
     const firstDone = await first;
     await limited.close();
@@ -444,7 +581,7 @@ describe('model mode with a fake Codex client', () => {
       return { finalResponse: JSON.stringify({ answer: 'done', evidence: [] }), usage: null };
     };
 
-    const response = await harness.ask('manager.one@example.test', 'manager', 'Remind who has a course due by Friday');
+    const response = await harness.ask('manager.one@example.test', 'manager', 'Remind who has a course due by Friday', MODEL_POLICY);
 
     expect(response.status).toBe(200);
     expect(response.body.proposal).toMatchObject({ type: 'REMINDER' });
@@ -456,7 +593,7 @@ describe('model mode with a fake Codex client', () => {
       usage: null,
     });
 
-    await harness.ask('report.a@example.test', 'employee', 'Distinctive question text');
+    await harness.ask('report.a@example.test', 'employee', 'Distinctive question text', MODEL_POLICY);
 
     expect(capture.raw()).not.toContain('Distinctive question text');
     expect(capture.raw()).not.toContain('Distinctive answer text');
@@ -465,7 +602,7 @@ describe('model mode with a fake Codex client', () => {
   it('logs a failed investigation only once', async () => {
     behavior = async () => ({ finalResponse: 'not json', usage: null });
 
-    await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?');
+    await harness.ask('report.a@example.test', 'employee', 'How many obligations do I have?', MODEL_POLICY);
 
     expect(capture.lines().filter((line) => line.level === 'error')).toHaveLength(1);
   });

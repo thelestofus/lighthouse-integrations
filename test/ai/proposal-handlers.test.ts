@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ProposalHandlers } from '../../src/ai/deterministic/proposal-handlers.js';
 import { messagesFor } from '../../src/ai/deterministic/messages.js';
 import type { Role } from '../../src/platform/auth/user-context.js';
+import { TEST_SECTIONS } from '../support/prompt-sections.js';
 
 const ROW = {
   id: '7',
@@ -34,7 +35,7 @@ describe('ProposalHandlers request decisions', () => {
     const source = reader([ROW]);
     const handlers = new ProposalHandlers(source, '2030-05-20', messagesFor('en'), 'manager');
     const result = await handlers.handle({ name: 'DECIDE_REQUESTS' }, {
-      enabled: true, model: 'default', prompt: '', skills: ['REMINDER'], tools: ['run_sql'],
+      enabled: true, model: 'default', prompt: '', skills: ['REMINDER'], tools: ['run_sql'], sections: TEST_SECTIONS,
     });
     expect(result).toBeUndefined();
     expect(source.queries).toEqual([]);

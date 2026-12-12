@@ -1,10 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { DomainVocabulary } from '../mcp/domain-vocabulary.js';
+import type { UserContext } from '../platform/auth/user-context.js';
 import { SETTINGS, type Settings } from '../platform/config/settings.js';
 import { StructuredLogger } from '../platform/logging/structured-logger.js';
+import { buildPrompt } from './agent-prompt.js';
 import { CodexAgentRunner } from './codex-agent-runner.js';
 import { ProposalBuilder } from './deterministic/proposal-builder.js';
 import type { Answer, AnswerContext, EvidenceRef, InvestigationAnswerer } from './investigation.types.js';
+import { renderKnownNames } from './prompts/known-names.js';
+import { ViewCatalogPrompt } from './prompts/view-catalog-prompt.js';
+import { readToolNames } from './role-policy.js';
 
 const ModelOutput = z.object({
   answer: z.string(),
@@ -47,18 +53,18 @@ export class ModelAnswerer implements InvestigationAnswerer {
     private readonly runner: CodexAgentRunner,
     private readonly proposals: ProposalBuilder,
     private readonly logger: StructuredLogger,
+    private readonly catalog: ViewCatalogPrompt,
+    private readonly vocabulary: DomainVocabulary,
   ) {}
 
   async answer(context: AnswerContext): Promise<Answer> {
-    const { model, auth, mcpUrl, limits } = this.settings.ai;
+    const { auth, mcpUrl, limits } = this.settings.ai;
     if (!auth) throw new Error('Codex authentication is required for model mode');
+    if (context.model === undefined) throw new Error('A model selection is required for model mode');
     const run = await this.runner.run({
-      question: context.question,
-      history: context.history,
-      role: context.session.user.role,
-      model: context.session.policy && context.session.policy.model !== 'default' ? context.session.policy.model : model,
+      prompt: await this.prompt(context),
+      model: context.model,
       tools: context.session.policy?.tools,
-      prompt: context.session.policy?.prompt ?? '',
       auth,
       mcpUrl,
       bearer: context.bearer,
@@ -80,6 +86,27 @@ export class ModelAnswerer implements InvestigationAnswerer {
       : await this.proposals.build(context);
     const followUps = followUpsOf(parsed.followUps, context.question);
     return { answer: parsed.answer, evidence, usage: run.usage, ...(followUps.length > 0 ? { followUps } : {}), ...(proposal === undefined ? {} : { proposal }) };
+  }
+
+  private async prompt(context: AnswerContext): Promise<string> {
+    const { session } = context;
+    if (session.policy === undefined) throw new Error('Resolved prompt sections are required for model mode');
+    const tools = readToolNames.filter((tool) => session.allowsTool(tool));
+    return buildPrompt({
+      question: context.question,
+      history: context.history,
+      role: session.user.role,
+      tools,
+      actionTools: context.actionTools,
+      catalog: tools.includes('run_sql') ? await this.catalogFor(session.user) : '',
+      sections: session.policy.sections,
+      ...(session.policy.prompt ? { prompt: session.policy.prompt } : {}),
+    });
+  }
+
+  private async catalogFor(user: UserContext): Promise<string> {
+    const [views, terms] = await Promise.all([this.catalog.render(), this.vocabulary.termsFor(user)]);
+    return [views, renderKnownNames(terms)].filter((part) => part.length > 0).join('\n');
   }
 
   private confirmed(context: AnswerContext, claimed: EvidenceRef[]): EvidenceRef[] {

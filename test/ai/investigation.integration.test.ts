@@ -5,6 +5,8 @@ import { ScopedQueryExecutor } from '../../src/mcp/scoped-query-executor.js';
 import { FixtureDatabase } from '../support/fixture-database.js';
 import { InvestigationHarness } from '../support/investigation-harness.js';
 import { LogCapture } from '../support/log-capture.js';
+import type { RolePolicy } from '../../src/ai/role-policy.js';
+import { TEST_SECTIONS } from '../support/prompt-sections.js';
 import { RedisFixture } from '../support/redis-container.js';
 
 const MANAGER_ONE = 'manager.one@example.test';
@@ -78,8 +80,8 @@ describe('investigations (deterministic mode)', () => {
     const one = await harness.ask(MANAGER_ONE, 'manager', question);
     const two = await harness.ask(MANAGER_TWO, 'manager', question);
 
-    expect(one.body.evidence[0].rowIds).toEqual([uuid('b001'), uuid('b003'), uuid('b002')]);
-    expect(two.body.evidence[0].rowIds).toEqual([uuid('b005')]);
+    expect(one.body.evidence.map((item: { rowIds: string[] }) => item.rowIds)).toEqual([[uuid('202')], [uuid('201')]]);
+    expect(two.body.evidence.map((item: { rowIds: string[] }) => item.rowIds)).toEqual([[], [uuid('203')]]);
     expect(two.body.answer).not.toContain('Report A');
   });
 
@@ -324,8 +326,22 @@ describe('investigations (deterministic mode)', () => {
     expect(raw).not.toContain('Report A');
     expect(raw).not.toContain('report.a@example.test');
     expect(capture.byOperation('ai.investigation')).toEqual([
-      expect.objectContaining({ outcome: 'answered', mode: 'deterministic', toolCalls: 1 }),
+      expect.objectContaining({ outcome: 'answered', mode: 'deterministic', toolCalls: 3 }),
     ]);
+  });
+
+  it('rejects a policy whose sections miss a key with a 400 problem and runs no tool', async () => {
+    const sections = Object.fromEntries(Object.entries(TEST_SECTIONS).filter(([key]) => key !== 'catalog'));
+    const policy = { enabled: true, skills: [], model: 'deterministic', prompt: '', tools: ['run_sql'], sections } as unknown as RolePolicy;
+
+    const invalid = await harness.ask(EMPLOYEE_A, 'employee', 'What is overdue for me?', policy);
+
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers['content-type']).toContain('application/problem+json');
+    expect(invalid.body.detail).toBe(
+      'policy.sections is required and must contain exactly the keys identity, rules, actions, investigation, catalog, formatting, follow-ups, example, each a string of up to 8000 characters',
+    );
+    expect(capture.byOperation('mcp.tool')).toEqual([]);
   });
 
   it('rejects an empty question with 400', async () => {

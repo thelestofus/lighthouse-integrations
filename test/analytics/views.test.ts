@@ -286,14 +286,123 @@ describe('analytics views', () => {
     }
   });
 
+  it('applies the view scripts twice in order and leaves no baseline_run view', async () => {
+    await fixture.applyViewsAgain();
+
+    expect(await fixture.viewExists('analytics_scope', 'baseline_run')).toBe(false);
+    expect(await fixture.viewExists('analytics_scope', 'scenario_run')).toBe(true);
+    expect(await ids(training, 'people')).toHaveLength(8);
+  });
+
+  describe('scenario selection', () => {
+    const SIMULATION = '00000000-0000-0000-0000-000000000002';
+    const calculationAsOf = async (user: UserContext) =>
+      (await rows(user, "select as_of from analytics.data_freshness where id = 'compliance_calculation'"))[0]?.as_of;
+
+    it('lets Training read the selected scenario run and its freshness', async () => {
+      const selected = { ...training, scenarioId: SIMULATION };
+
+      expect(await ids(selected, 'people')).toEqual([]);
+      expect(await calculationAsOf(selected)).toEqual(new Date('2030-06-02T09:00:00Z'));
+    });
+
+    it('keeps the baseline for Training without a selection', async () => {
+      expect(await ids(training, 'people')).toHaveLength(8);
+      expect(await calculationAsOf(training)).toEqual(new Date('2030-06-01T09:00:00Z'));
+    });
+
+    it('ignores the selection for every role but Training', async () => {
+      const selected = { ...employeeA, scenarioId: SIMULATION };
+
+      expect(await ids(selected, 'people')).toEqual(await ids(employeeA, 'people'));
+      expect(await ids(selected, 'people')).toHaveLength(1);
+      expect(await calculationAsOf(selected)).toEqual(new Date('2030-06-01T09:00:00Z'));
+    });
+  });
+
+  describe('assistant topic views', () => {
+    const one = (user: UserContext, view: string) => rows(user, `select * from analytics.${view}`);
+
+    it('gives an employee only their own compliance figures and no team or overdue view', async () => {
+      expect(await one(employeeA, 'personal_compliance')).toEqual([
+        expect.objectContaining({
+          id: PEOPLE.reportA,
+          state: 'NON_COMPLIANT',
+          counts_as_compliant: false,
+          obligations: '2',
+          compliant: '0',
+          at_risk: '1',
+          non_compliant: '1',
+          completed: '0',
+          obligation_compliant: '1',
+          obligation_rate: '50.00',
+        }),
+      ]);
+      expect(await one(employeeA, 'team_compliance')).toEqual([]);
+      expect(await one(employeeA, 'overdue_trainings')).toEqual([]);
+      expect(await one(stranger, 'personal_compliance')).toEqual([]);
+      expect(await one(managerOne, 'personal_compliance')).toEqual([]);
+      expect(await one(finance, 'personal_compliance')).toEqual([]);
+    });
+
+    it('gives a manager the figures of the active direct reports only', async () => {
+      expect(await one(managerOne, 'team_compliance')).toEqual([
+        expect.objectContaining({
+          id: PEOPLE.managerOne,
+          people: '2',
+          compliant_people: '0',
+          at_risk_people: '1',
+          non_compliant_people: '1',
+          employee_compliant: '1',
+          employee_total: '2',
+          employee_rate: '50.00',
+          obligations: '4',
+          compliant_obligations: '1',
+          at_risk_obligations: '2',
+          non_compliant_obligations: '1',
+          obligation_compliant: '3',
+          obligation_rate: '75.00',
+        }),
+      ]);
+      expect(await one(managerTwo, 'team_compliance')).toEqual([
+        expect.objectContaining({ people: '1', non_compliant_people: '1', employee_rate: '0.00', obligations: '2', obligation_rate: '50.00' }),
+      ]);
+      expect(await one(employeeA, 'team_compliance')).toEqual([]);
+      expect(await one(training, 'team_compliance')).toEqual([]);
+      expect(await one(finance, 'team_compliance')).toEqual([]);
+      expect(await one(stranger, 'team_compliance')).toEqual([]);
+    });
+
+    it('lists overdue trainings per course for Training counting active people only', async () => {
+      expect(await rows(training, 'select course_id, overdue_obligations, people, earliest_deadline::text as earliest from analytics.overdue_trainings order by course_id')).toEqual([
+        { course_id: 'C1', overdue_obligations: '2', people: '2', earliest: '2000-01-01' },
+      ]);
+      expect(await one(managerOne, 'overdue_trainings')).toEqual([]);
+      expect(await one(employeeA, 'overdue_trainings')).toEqual([]);
+      expect(await one(finance, 'overdue_trainings')).toEqual([]);
+    });
+
+    it('exposes the selected calculation run to everyone but Finance', async () => {
+      const referenceDates = async (user: UserContext) =>
+        (await rows(user, 'select reference_date::text as reference_date from analytics.compliance_run')).map((row) => row.reference_date);
+
+      expect(await referenceDates(employeeA)).toEqual(['2030-06-01']);
+      expect(await referenceDates(managerOne)).toEqual(['2030-06-01']);
+      expect(await referenceDates(training)).toEqual(['2030-06-01']);
+      expect(await referenceDates(finance)).toEqual([]);
+    });
+  });
+
   it('describes every analytics view column with a comment', async () => {
     const views = await new SchemaCatalog(database, capture.logger).listViews();
 
     expect(views.map((view) => view.name)).toEqual([
       'activities',
       'business_unit_compliance',
+      'business_unit_people',
       'certifications',
       'compliance_by_bu',
+      'compliance_run',
       'courses',
       'data_freshness',
       'identity_issues',
@@ -301,10 +410,13 @@ describe('analytics views', () => {
       'ifcam_syncs',
       'kpis',
       'obligations',
+      'overdue_trainings',
       'paid_requests',
       'paid_requests_already_completed',
       'people',
+      'personal_compliance',
       'recommendations',
+      'team_compliance',
       'training_requests',
     ]);
     for (const view of views) {

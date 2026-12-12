@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RolePolicy } from '../../src/ai/role-policy.js';
+import { actionToolNames } from '../../src/ai/role-policy.js';
+import { ActionRunner } from '../../src/mcp/action-runner.js';
 import { ActionTools } from '../../src/mcp/action-tools.js';
 import { InvestigationSession } from '../../src/mcp/investigation-session.js';
 import type { LearningCall, LearningClient, LearningResult } from '../../src/mcp/learning-client.js';
@@ -7,12 +9,13 @@ import type { ScopedQueryExecutor } from '../../src/mcp/scoped-query-executor.js
 import { SqlGuard } from '../../src/mcp/sql-guard.js';
 import type { Role } from '../../src/platform/auth/user-context.js';
 import { LogCapture } from '../support/log-capture.js';
+import { TEST_SECTIONS } from '../support/prompt-sections.js';
 
 const TOKEN = 'user-access-token';
-const ALL_ACTIONS = ['decide_request', 'decide_certification', 'accept_recommendations', 'enrol_course', 'send_reminder'];
+const ALL_ACTIONS: string[] = [...actionToolNames];
 
 function policy(tools: string[]): RolePolicy {
-  return { enabled: true, skills: [], model: 'default', prompt: '', tools: tools as RolePolicy['tools'] };
+  return { enabled: true, skills: [], model: 'default', prompt: '', tools: tools as RolePolicy['tools'], sections: TEST_SECTIONS };
 }
 
 function session(role: Role, tools = ALL_ACTIONS, token: string | null = TOKEN): InvestigationSession {
@@ -22,6 +25,7 @@ function session(role: Role, tools = ALL_ACTIONS, token: string | null = TOKEN):
 
 let rows: Record<string, unknown>[];
 let queries: string[];
+let lookupUsers: unknown[];
 let calls: LearningCall[];
 let answer: LearningResult;
 let configured: boolean;
@@ -31,12 +35,14 @@ let actions: ActionTools;
 beforeEach(() => {
   rows = [];
   queries = [];
+  lookupUsers = [];
   calls = [];
   configured = true;
   answer = { outcome: 'success', status: 200, body: { done: true } };
   capture = new LogCapture();
   const executor = {
-    run: vi.fn(async (_user: unknown, sql: { text: string } | string) => {
+    run: vi.fn(async (user: unknown, sql: { text: string } | string) => {
+      lookupUsers.push(user);
       queries.push(typeof sql === 'string' ? sql : JSON.stringify(sql));
       return { rows, truncated: false };
     }),
@@ -50,15 +56,24 @@ beforeEach(() => {
       return answer;
     }),
   } as unknown as LearningClient;
-  actions = new ActionTools(new SqlGuard(), executor, learning, capture.logger);
+  actions = new ActionTools(new ActionRunner(new SqlGuard(), executor, learning, capture.logger));
 });
 
 describe('ActionTools availability', () => {
   it('offers each action only to the roles Lighthouse allows to perform it', () => {
-    expect(ALL_ACTIONS.filter((tool) => actions.available(session('employee'), tool as never))).toEqual(['accept_recommendations', 'enrol_course']);
-    expect(ALL_ACTIONS.filter((tool) => actions.available(session('manager'), tool as never))).toEqual(['decide_request', 'accept_recommendations', 'enrol_course', 'send_reminder']);
-    expect(ALL_ACTIONS.filter((tool) => actions.available(session('training'), tool as never))).toEqual(['decide_request', 'decide_certification', 'accept_recommendations', 'enrol_course']);
-    expect(ALL_ACTIONS.filter((tool) => actions.available(session('finance'), tool as never))).toEqual(['decide_request']);
+    expect(ALL_ACTIONS.filter((tool) => actions.available(session('employee'), tool as never))).toEqual([
+      'accept_recommendations', 'enrol_course', 'request_training', 'register_certification', 'mark_notifications_read',
+    ]);
+    expect(ALL_ACTIONS.filter((tool) => actions.available(session('manager'), tool as never))).toEqual([
+      'decide_request', 'accept_recommendations', 'enrol_course', 'send_reminder', 'request_training', 'register_certification',
+      'mark_notifications_read', 'assign_course',
+    ]);
+    expect(ALL_ACTIONS.filter((tool) => actions.available(session('training'), tool as never))).toEqual([
+      'decide_request', 'decide_certification', 'accept_recommendations', 'enrol_course', 'request_training', 'register_certification',
+      'mark_notifications_read', 'assign_course', 'create_course', 'update_course', 'deactivate_course', 'update_notification_settings',
+      'set_approvers',
+    ]);
+    expect(ALL_ACTIONS.filter((tool) => actions.available(session('finance'), tool as never))).toEqual(['decide_request', 'mark_notifications_read']);
   });
 
   it('needs the tool in the published policy, the user token and the Learning URL', () => {
@@ -68,6 +83,16 @@ describe('ActionTools availability', () => {
     expect(actions.available(withoutPolicy, 'decide_request')).toBe(false);
     configured = false;
     expect(actions.available(session('training'), 'decide_request')).toBe(false);
+  });
+
+  it('lists the actions a planned session will offer before it opens', () => {
+    expect(actions.availableFor('manager', policy(['run_sql', 'decide_request', 'accept_recommendations', 'enrol_course', 'send_reminder']), true)).toEqual(['decide_request', 'accept_recommendations', 'enrol_course', 'send_reminder']);
+    expect(actions.availableFor('finance', policy(ALL_ACTIONS), true)).toEqual(['decide_request', 'mark_notifications_read']);
+    expect(actions.availableFor('finance', policy(['run_sql', 'decide_request', 'send_reminder']), true)).toEqual(['decide_request']);
+    expect(actions.availableFor('manager', policy(ALL_ACTIONS), false)).toEqual([]);
+    expect(actions.availableFor('manager', undefined, true)).toEqual([]);
+    configured = false;
+    expect(actions.availableFor('manager', policy(ALL_ACTIONS), true)).toEqual([]);
   });
 });
 
@@ -164,5 +189,18 @@ describe('send_reminder', () => {
     const result = await actions.sendReminder(session('manager'), input);
     expect(result.outcome).toBe('success');
     expect(calls[0]).toMatchObject({ path: '/api/learning/reminders', token: TOKEN, body: input });
+  });
+});
+
+describe('action lookups', () => {
+  it('always run against the baseline even when the session carries a scenario', async () => {
+    const scoped = session('training');
+    const user = { ...scoped.user, scenarioId: '00000000-0000-0000-0000-000000000002' };
+    const withScenario = new InvestigationSession('investigation-1', user, Number.MAX_SAFE_INTEGER, 12, policy(ALL_ACTIONS), TOKEN);
+    rows = [{ can_self_enrol: true }];
+
+    await actions.enrolCourse(withScenario, 'C00221');
+
+    expect(lookupUsers).toEqual([scoped.user]);
   });
 });
