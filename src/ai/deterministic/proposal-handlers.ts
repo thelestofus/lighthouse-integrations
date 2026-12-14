@@ -160,7 +160,9 @@ export class ProposalHandlers {
       version: Number(row.version),
       findings: [
         `Status is ${status}.`,
-        `Evidence documents attached: ${evidenceCount}.`,
+        `Registered cost: ${euro(row.cost_eur)} EUR.`,
+        row.has_evidence_file ? 'An upload is recorded. Its contents were not checked.'
+          : row.has_evidence_reference ? 'Evidence reference only. No file was uploaded.' : 'No evidence was recorded.',
         expired ? `The certification expired on ${text(row, 'expires_on')}.` : 'The certification has not expired.',
       ],
       canValidate: status === PENDING_VALIDATION && evidenceCount > 0 && !expired,

@@ -1,3 +1,4 @@
+import type { ComplianceClient } from '../../src/mcp/compliance-client.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RolePolicy } from '../../src/ai/role-policy.js';
 import { actionToolNames } from '../../src/ai/role-policy.js';
@@ -56,7 +57,7 @@ beforeEach(() => {
       return answer;
     }),
   } as unknown as LearningClient;
-  actions = new ActionTools(new ActionRunner(new SqlGuard(), executor, learning, capture.logger));
+  actions = new ActionTools(new ActionRunner(new SqlGuard(), executor, learning, capture.logger, { configured: true } as ComplianceClient));
 });
 
 describe('ActionTools availability', () => {
@@ -66,12 +67,12 @@ describe('ActionTools availability', () => {
     ]);
     expect(ALL_ACTIONS.filter((tool) => actions.available(session('manager'), tool as never))).toEqual([
       'decide_request', 'accept_recommendations', 'enrol_course', 'send_reminder', 'request_training', 'register_certification',
-      'mark_notifications_read', 'assign_course',
+      'mark_notifications_read', 'assign_course', 'assign_path',
     ]);
     expect(ALL_ACTIONS.filter((tool) => actions.available(session('training'), tool as never))).toEqual([
       'decide_request', 'decide_certification', 'accept_recommendations', 'enrol_course', 'request_training', 'register_certification',
-      'mark_notifications_read', 'assign_course', 'create_course', 'update_course', 'deactivate_course', 'update_notification_settings',
-      'set_approvers',
+      'mark_notifications_read', 'assign_course', 'assign_path', 'create_path', 'create_course', 'update_course', 'deactivate_course', 'update_notification_settings',
+      'set_approvers', 'run_ifcam_sync',
     ]);
     expect(ALL_ACTIONS.filter((tool) => actions.available(session('finance'), tool as never))).toEqual(['decide_request', 'mark_notifications_read']);
   });
@@ -97,6 +98,15 @@ describe('ActionTools availability', () => {
 });
 
 describe('decide_request', () => {
+  it('does not send an action when cancellation arrives during the validation query', async () => {
+    const current = session('training');
+    rows = [{ stage: 'TRAINING', version: 4 }];
+    const pending = actions.decideRequest(current, { requestId: 'R055', decision: 'APPROVE' });
+    current.close();
+    expect((await pending).outcome).toBe('rejected');
+    expect(calls).toHaveLength(0);
+  });
+
   it('decides a visible request at the stage of the role with its current version and the user token', async () => {
     rows = [{ stage: 'TRAINING', version: 4 }];
     const result = await actions.decideRequest(session('training'), { requestId: 'R055', decision: 'APPROVE' });
@@ -184,6 +194,24 @@ describe('enrol_course', () => {
 });
 
 describe('send_reminder', () => {
+  it('uses a single scoped call for all overdue reports and returns only confirmed counts', async () => {
+    answer = { ...answer, data: { sent: 43, alreadyNotified: 10, batches: 1, hidden: 'private' } };
+    const input = { dueBy: '2027-02-01', message: 'Please finish', allOverduePeople: 53 };
+    const result = await actions.sendReminder(session('manager'), input);
+    expect(result.payload).toEqual({ done: true, action: 'send_reminder', target: 'all_overdue', sent: 43, alreadyNotified: 10, batches: 1 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ path: '/api/learning/reminders/overdue', token: TOKEN,
+      body: { message: input.message, dueBy: input.dueBy, expectedPeople: 53 } });
+  });
+
+  it('never defaults to a whole team when recipients are missing or ambiguous', async () => {
+    const input = { dueBy: '2027-02-01', message: 'Please finish' };
+    expect((await actions.sendReminder(session('manager'), input)).outcome).toBe('rejected');
+    expect((await actions.sendReminder(session('manager'), { ...input, allOverduePeople: 53, recipients: [] })).outcome).toBe('rejected');
+    expect((await actions.sendReminder(session('training'), { ...input, allOverduePeople: 53 })).outcome).toBe('rejected');
+    expect(calls).toHaveLength(0);
+  });
+
   it('sends the reminder through Lighthouse for a manager', async () => {
     const input = { dueBy: '2026-12-31', message: 'Please finish', recipients: [{ personId: '00000000-0000-0000-0000-000000000001', courseIds: ['C00010'] }] };
     const result = await actions.sendReminder(session('manager'), input);

@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { parseModelRoutes, type ModelRoutes } from './model-routes.js';
 
 export const SETTINGS = Symbol('SETTINGS');
+export const DEFAULT_AI_MAX_TOOL_CALLS = 12;
 
 export interface SentinelNode {
   readonly host: string;
@@ -31,6 +32,7 @@ export interface AiLimits {
 export type CodexAuth = { apiKey: string } | { codexHome: string };
 
 export interface AiSettings {
+  readonly fastMode: boolean;
   readonly model: string;
   readonly routes: ModelRoutes;
   readonly auth?: CodexAuth;
@@ -205,7 +207,14 @@ function serviceUrl(name: string, value: string): string {
 
 function loadAi(env: NodeJS.ProcessEnv, port: number): AiSettings {
   const auth = codexAuth(env);
+  const fastMode = env.LIGHTHOUSE_AI_FAST_MODE ?? 'false';
+  if (fastMode !== 'true' && fastMode !== 'false') throw new Error('LIGHTHOUSE_AI_FAST_MODE must be true or false');
+  if (fastMode === 'true' && (env.LIGHTHOUSE_ENVIRONMENT ?? 'local') !== 'local') {
+    throw new Error('LIGHTHOUSE_AI_FAST_MODE is only available for local demos');
+  }
+  if (fastMode === 'true' && !auth) throw new Error('LIGHTHOUSE_AI_FAST_MODE requires model authentication');
   return {
+    fastMode: fastMode === 'true',
     model: env.LIGHTHOUSE_AI_MODEL ?? DEFAULT_MODEL,
     routes: parseModelRoutes(env.LIGHTHOUSE_AI_ROUTES),
     ...(auth ? { auth } : {}),
@@ -218,7 +227,7 @@ function loadAi(env: NodeJS.ProcessEnv, port: number): AiSettings {
       userMaxRunning: integer(env, 'LIGHTHOUSE_AI_USER_MAX_RUNNING', 1),
       globalMaxRunning: integer(env, 'LIGHTHOUSE_AI_GLOBAL_MAX_RUNNING', 4),
       timeoutMs: integer(env, 'LIGHTHOUSE_AI_TIMEOUT_MS', 240000),
-      maxToolCalls: integer(env, 'LIGHTHOUSE_AI_MAX_TOOL_CALLS', 12),
+      maxToolCalls: integer(env, 'LIGHTHOUSE_AI_MAX_TOOL_CALLS', DEFAULT_AI_MAX_TOOL_CALLS),
       maxOutputTokens: integer(env, 'LIGHTHOUSE_AI_MAX_OUTPUT_TOKENS', 20000),
     },
   };

@@ -231,7 +231,13 @@ select ce.certification_id as id,
          when ce.expiration_date < current_date then 'NON_COMPLIANT'
          when ce.expiration_date <= current_date + 60 then 'AT_RISK'
          else 'COMPLIANT'
-       end as compliance_once_validated
+       end as compliance_once_validated,
+       ce.paid,
+       ce.cost_eur,
+       ce.issuer,
+       ce.obtained_date as obtained_on,
+       ce.evidence_object_key is not null as has_evidence_file,
+       ce.evidence_reference is not null as has_evidence_reference
 from learning.certification ce
 left join analytics_scope.person_names n on n.person_id = ce.person_id
 where case current_setting('lighthouse.role', true)
@@ -395,7 +401,13 @@ comment on column analytics.certifications.person_id is 'Person who holds the ce
 comment on column analytics.certifications.person_name is 'Display name of the holder from the HR record.';
 comment on column analytics.certifications.name is 'Certification name.';
 comment on column analytics.certifications.status is 'Validation state: PENDING_VALIDATION, VALIDATED, REJECTED or EXPIRED.';
-comment on column analytics.certifications.evidence_count is 'Number of evidence documents attached.';
+comment on column analytics.certifications.evidence_count is 'One if a file or a reference exists. Check has_evidence_file before reading a document.';
+comment on column analytics.certifications.paid is 'Paid flag registered directly on the certification.';
+comment on column analytics.certifications.cost_eur is 'Registered certification cost in EUR. Filter cost_eur > 0 for certifications with a cost, even without a training request.';
+comment on column analytics.certifications.issuer is 'Registered issuing organisation.';
+comment on column analytics.certifications.obtained_on is 'Registered date the qualification was obtained.';
+comment on column analytics.certifications.has_evidence_file is 'An uploaded document is recorded. Reading is needed to check its contents.';
+comment on column analytics.certifications.has_evidence_reference is 'A reference was supplied. It may have no uploaded document.';
 comment on column analytics.certifications.expires_on is 'Expiration date of the certification.';
 comment on column analytics.certifications.version is 'Certification version for optimistic concurrency.';
 comment on column analytics.certifications.source_ref is 'Provenance reference of the certification.';

@@ -14,6 +14,7 @@ const ConversationTurnSchema = z.object({
 const InvestigationRequestSchema = z.object({
   question: z.string().trim().min(1).max(2000),
   scenarioId: z.guid().nullish(),
+  spoken: z.boolean().optional(),
   policy: rolePolicySchema.optional(),
   history: z.array(ConversationTurnSchema).max(MAX_HISTORY_TURNS).default([]),
 });

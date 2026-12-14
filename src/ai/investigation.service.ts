@@ -9,6 +9,7 @@ import { RateLimitedException } from '../platform/errors/rate-limited.exception.
 import { startStopwatch } from '../platform/logging/stopwatch.js';
 import { StructuredLogger } from '../platform/logging/structured-logger.js';
 import { AnswerPlanner, type AnswerPlan } from './answer-planner.js';
+import { answerDraft } from './answer-draft.js';
 import { DataFreshness } from './data-freshness.js';
 import { InvestigationLimiter } from './investigation-limiter.js';
 import { progressOf, type InvestigationObserver } from './investigation-progress.js';
@@ -33,6 +34,7 @@ export class InvestigationService {
     request: InvestigationRequest,
     observer?: InvestigationObserver,
     userToken?: string,
+    cancellation?: AbortSignal,
   ): Promise<InvestigationResponse> {
     const elapsedMs = startStopwatch();
     const policy = request.policy;
@@ -43,15 +45,22 @@ export class InvestigationService {
     const permit = await this.admit(user, investigationId, plan, elapsedMs);
     let session: InvestigationSession | undefined;
     try {
+      cancellation?.throwIfAborted();
       observer?.admitted();
       const opened = this.sessions.open(user, investigationId, policy, userToken);
       session = opened.session;
       if (observer !== undefined) session.onRecord((call) => observer.progress(progressOf(call, elapsedMs())));
-      const answer = await this.answerWithDeadline(plan, request, session, opened.bearer);
+      const answer = await this.answerWithDeadline(plan, request, session, opened.bearer, cancellation, observer);
+      cancellation?.throwIfAborted();
       const response = await this.respond(plan, answer, user, session);
+      cancellation?.throwIfAborted();
       this.logOutcome(plan, answer.refused ? 'refused' : 'answered', elapsedMs(), response);
       return response;
     } catch (error) {
+      if (cancellation?.aborted) {
+        this.logOutcome(plan, 'cancelled', elapsedMs(), undefined, session?.toolCalls.length);
+        throw cancellation.reason;
+      }
       const timedOut = error instanceof InvestigationTimeout;
       this.logOutcome(plan, timedOut ? 'timeout' : 'failed', elapsedMs(), undefined, session?.toolCalls.length, error);
       throw markLogged(
@@ -90,14 +99,22 @@ export class InvestigationService {
     request: InvestigationRequest,
     session: InvestigationSession,
     bearer: string,
+    cancellation?: AbortSignal,
+    observer?: InvestigationObserver,
   ): Promise<Answer> {
     const controller = new AbortController();
-    let timer: NodeJS.Timeout | undefined;
+    const signal = cancellation ? AbortSignal.any([controller.signal, cancellation]) : controller.signal;
+    const onSpeech = request.spoken ? (text: string) => {
+      if (!signal.aborted) observer?.speech?.(text);
+    } : undefined;
+    const onText = observer?.delta && answerDraft(session, (text, charts) => {
+      if (!signal.aborted) observer.delta?.(text, charts);
+    });
+    const timer = setTimeout(() => controller.abort(new InvestigationTimeout()), this.settings.ai.limits.timeoutMs);
+    let onAbort: () => void;
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new InvestigationTimeout());
-      }, this.settings.ai.limits.timeoutMs);
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
     });
     try {
       return await Promise.race([
@@ -106,13 +123,17 @@ export class InvestigationService {
           history: request.history,
           session,
           bearer,
-          signal: controller.signal,
+          signal,
+          onText,
+          onSpeech,
           actionTools: plan.actionTools,
+          ...(plan.preview ? { preview: plan.preview } : {}),
           ...(plan.model === undefined ? {} : { model: plan.model }),
         }),
         deadline,
       ]);
     } finally {
+      signal.removeEventListener('abort', onAbort!);
       clearTimeout(timer);
     }
   }
@@ -127,7 +148,9 @@ export class InvestigationService {
       investigationId: session.investigationId,
       mode: plan.answerer.mode,
       answer: answer.answer,
+      ...(answer.speech ? { speech: answer.speech } : {}),
       evidence: answer.evidence,
+      ...(session.ifcamSync ? { ifcamSync: session.ifcamSync } : {}),
       dataAsOf: session.allowsTool('run_sql') ? await this.freshness.read(user) : null,
       toolCalls: [...session.toolCalls],
       usage: answer.usage,
@@ -153,6 +176,7 @@ export class InvestigationService {
       mode: plan.answerer.mode,
       tier: plan.route?.tier,
       effort: plan.model?.effort,
+      fastMode: this.settings.ai.fastMode ? plan.preview !== undefined : undefined,
       outcome,
       durationMs,
       toolCalls: response?.toolCalls.length ?? failedToolCalls,

@@ -180,6 +180,10 @@ create table learning.approval_decision (
 
 create table learning.certification (
     certification_id text primary key,
+    paid boolean not null default false,
+    cost_eur numeric(12,2) not null default 0,
+    issuer text,
+    obtained_date date,
     person_id uuid not null,
     name text not null,
     expiration_date date not null,

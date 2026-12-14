@@ -11,6 +11,17 @@ afterEach(() => {
 });
 
 describe('ComplianceClient', () => {
+  it('sends one IFCAM sync with the selected scenario and the user identity', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ status: 'COMPLETED' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const body = { scenarioId: '00000000-0000-0000-0000-000000000001' };
+    const result = await new ComplianceClient(settingsWith('http://compliance.test')).post('/api/compliance/ifcam/syncs', 'token', body);
+    expect(result.data).toEqual({ status: 'COMPLETED' });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(new URL('http://compliance.test/api/compliance/ifcam/syncs'), expect.objectContaining({
+      method: 'POST', headers: expect.objectContaining({ Authorization: 'Bearer token' }), redirect: 'error', body: JSON.stringify(body),
+    }));
+  });
+
   it('reads with GET and the user token and returns the body as data', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ scopes: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);

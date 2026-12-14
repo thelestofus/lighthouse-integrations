@@ -11,7 +11,7 @@ import type { ValidatedSql } from './sql-guard.js';
 export const MAX_ROWS = 500;
 export const MAX_RESPONSE_BYTES = 1024 * 1024;
 
-const STATEMENT_TIMEOUT = '5s';
+const BEGIN_SCOPED_READ = "BEGIN READ ONLY; SET LOCAL statement_timeout = '5s'; SET LOCAL search_path = pg_catalog";
 const QUERY_CANCELED = '57014';
 
 export interface QueryResult {
@@ -61,10 +61,8 @@ export class ScopedQueryExecutor {
     user: UserContext,
     sql: ValidatedSql,
   ): Promise<QueryResult> {
-    await client.query('BEGIN READ ONLY');
+    await client.query(BEGIN_SCOPED_READ);
     try {
-      await client.query(`SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT}'`);
-      await client.query('SET LOCAL search_path = pg_catalog');
       await client.query(
         "select set_config('lighthouse.person_email', $1, true), set_config('lighthouse.role', $2, true), set_config('lighthouse.scenario_id', $3, true)",
         [user.email, user.role, user.scenarioId ?? ''],

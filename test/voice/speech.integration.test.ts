@@ -14,9 +14,8 @@ const PATH = '/internal/voice/speech';
 const API_KEY = 'synthetic-voice-key';
 const TEXT = 'Request R088 is waiting for your approval';
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
-const PT_INSTRUCTIONS =
-  'Fale em português do Brasil, com voz calorosa, natural e conversacional, como uma pessoa a ajudar um colega. Ritmo calmo, sem soar robótico.';
-const EN_INSTRUCTIONS = 'Speak in a warm, natural, conversational tone, like a helpful colleague. Calm pace, never robotic.';
+const PT_INSTRUCTIONS = expect.stringMatching(/português do Brasil.*pausa curta.*números e prazos/);
+const EN_INSTRUCTIONS = expect.stringMatching(/Speak naturally.*pause briefly.*figures and deadlines/);
 
 interface Caller {
   readonly service?: string;

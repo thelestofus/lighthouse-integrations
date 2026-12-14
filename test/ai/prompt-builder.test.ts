@@ -106,6 +106,18 @@ describe('prompt sections', () => {
     expect(composeInstructions(context({ sections }))).toContain('Table rules.\n\nFollow-ups part');
   });
 
+  it('keeps the report lines only when the role has the report tool, and the shared line only with both tools', () => {
+    const sections = testSections({
+      formatting: 'Table rules.\nCall {{reportTool}} first for a report.\nAdd {{chartTool}} charts after {{reportTool}} only for what it misses.',
+    });
+
+    expect(composeInstructions(context({ tools: [...READ_TOOLS, 'build_chart', 'build_report'], sections }))).toContain(
+      'Table rules.\nCall build_report first for a report.\nAdd build_chart charts after build_report only for what it misses.\n\nFollow-ups part',
+    );
+    expect(composeInstructions(context({ tools: [...READ_TOOLS, 'build_report'], sections }))).toContain('Table rules.\nCall build_report first for a report.\n\nFollow-ups part');
+    expect(composeInstructions(context({ tools: [...READ_TOOLS, 'build_chart'], sections }))).toContain('Table rules.\n\nFollow-ups part');
+  });
+
   it('leaves out a part whose resolved text is empty', () => {
     const prompt = composeInstructions(context({ sections: testSections({ example: '', catalog: '', rules: '' }) }));
 

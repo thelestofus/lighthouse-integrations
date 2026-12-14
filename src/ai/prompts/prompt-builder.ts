@@ -1,5 +1,6 @@
 import { CHART_TOOL } from '../../mcp/charts/chart-spec.js';
 import type { Role } from '../../platform/auth/user-context.js';
+import { REPORT_TOOL } from '../../reports/report-tool.js';
 import { decisionStageOf } from '../decision-stage.js';
 import { PROMPT_SECTIONS, type PromptSection, type SectionCondition } from './prompt-sections.js';
 import type { PromptSections } from './section-keys.js';
@@ -25,6 +26,7 @@ function variablesOf(context: InstructionContext): Variables {
     ['actionTools', context.actionTools.length > 0 ? context.actionTools.join(', ') : undefined],
     ['maxTableRows', String(MAX_TABLE_ROWS)],
     ['chartTool', context.tools.includes(CHART_TOOL) ? CHART_TOOL : undefined],
+    ['reportTool', context.tools.includes(REPORT_TOOL) ? REPORT_TOOL : undefined],
   ]);
 }
 

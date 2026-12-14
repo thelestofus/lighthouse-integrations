@@ -24,14 +24,15 @@ export type Method = 'GET' | 'POST' | 'PUT';
 
 function problemOf(body: unknown): Record<string, unknown> {
   if (body === null || typeof body !== 'object') return {};
-  const { title, detail } = body as { title?: unknown; detail?: unknown };
+  const { title, detail, type } = body as Record<string, unknown>;
   return {
+    ...(type === 'https://lighthouse.local/problems/evidence-missing' || type === 'https://lighthouse.local/problems/evidence-corrupted' ? { type } : {}),
     ...(typeof title === 'string' ? { title: title.slice(0, MAX_DETAIL) } : {}),
     ...(typeof detail === 'string' ? { detail: detail.slice(0, MAX_DETAIL) } : {}),
   };
 }
 
-export async function sendJson(base: string, method: Method, call: LearningCall): Promise<LearningResult> {
+export async function sendJson(base: string, method: Method, call: LearningCall, timeoutMs = TIMEOUT_MS): Promise<LearningResult> {
   const response = await fetch(new URL(call.path, base), {
     method,
     headers: {
@@ -42,7 +43,7 @@ export async function sendJson(base: string, method: Method, call: LearningCall)
     },
     ...(method === 'GET' ? {} : { body: JSON.stringify(call.body ?? {}) }),
     redirect: 'error',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const body: unknown = await response.json().catch(() => null);
   if (response.ok) return { outcome: 'success', status: response.status, body: { done: true }, data: body };
@@ -66,13 +67,13 @@ export class LearningClient {
     return this.send('PUT', call);
   }
 
-  get(path: string, token: string): Promise<LearningResult> {
-    return this.send('GET', { path, token, body: undefined });
+  get(path: string, token: string, timeoutMs?: number): Promise<LearningResult> {
+    return this.send('GET', { path, token, body: undefined }, timeoutMs);
   }
 
-  private async send(method: Method, call: LearningCall): Promise<LearningResult> {
+  private async send(method: Method, call: LearningCall, timeoutMs?: number): Promise<LearningResult> {
     const base = this.settings.ai.learningUrl;
     if (base === undefined) return { outcome: 'failed', status: 0, body: { error: 'Actions are not configured' } };
-    return sendJson(base, method, call);
+    return sendJson(base, method, call, timeoutMs);
   }
 }

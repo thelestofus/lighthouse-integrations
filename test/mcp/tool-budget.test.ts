@@ -6,6 +6,7 @@ import type { SchemaCatalog } from '../../src/mcp/schema-catalog.js';
 import type { ScopedQueryExecutor } from '../../src/mcp/scoped-query-executor.js';
 import { SqlGuard } from '../../src/mcp/sql-guard.js';
 import type { StructuredLogger } from '../../src/platform/logging/structured-logger.js';
+import type { ReportService } from '../../src/reports/report.service.js';
 
 const MAX_TOOL_CALLS = 12;
 const user = { subject: 's', username: 'u', email: 'u@example.test', role: 'employee' as const };
@@ -29,7 +30,7 @@ function tools(executed: { count: number }): InvestigationTools {
     },
   } as unknown as ScopedQueryExecutor;
   const logger = { info: () => undefined } as unknown as StructuredLogger;
-  return new InvestigationTools(new SqlGuard(), executor, catalog, logger);
+  return new InvestigationTools(new SqlGuard(), executor, catalog, logger, {} as ReportService);
 }
 
 describe('tool call budget', () => {

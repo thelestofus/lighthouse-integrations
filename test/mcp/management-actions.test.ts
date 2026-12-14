@@ -1,3 +1,4 @@
+import type { ComplianceClient } from '../../src/mcp/compliance-client.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actionToolNames, type RolePolicy } from '../../src/ai/role-policy.js';
 import { ActionRunner } from '../../src/mcp/action-runner.js';
@@ -68,10 +69,77 @@ beforeEach(() => {
     }),
   } as unknown as LearningClient;
   const executor = { run: vi.fn() } as unknown as ScopedQueryExecutor;
-  const runner = new ActionRunner(new SqlGuard(), executor, learning, new LogCapture().logger);
+  const runner = new ActionRunner(new SqlGuard(), executor, learning, new LogCapture().logger, { configured: false } as ComplianceClient);
   selfService = new SelfServiceActions(runner);
-  catalog = new CatalogActions(runner);
+  catalog = new CatalogActions(runner, { now: () => new Date('2026-12-14T12:00:00Z') });
   settings = new SettingsActions(runner);
+});
+
+describe('learning paths', () => {
+  const definition = { title: 'Onboarding', modules: [{ courseId: 'C2', mandatory: true }, { courseId: 'C1', mandatory: false }] };
+
+  it('creates an ordered path for Training and returns its identity for a later assignment', async () => {
+    answer = { ...answer, status: 201, data: { pathId: 'LP002', revision: 0, available: true, ...definition } };
+    const training = session('training');
+    const result = await catalog.createPath(training, { ...definition, title: '  Onboarding  ' });
+    expect(result.payload).toMatchObject({ done: true, action: 'create_path', pathId: 'LP002', revision: 0, title: 'Onboarding' });
+    expect(sent).toEqual([{ method: 'POST', call: {
+      token: TOKEN, path: '/api/learning/paths', body: definition, idempotencyKey: expect.stringMatching(/^[a-f0-9]{40}$/),
+    } }]);
+    await catalog.createPath(training, definition);
+    await catalog.createPath(training, { ...definition, modules: [...definition.modules].reverse() });
+    expect(sent[1]?.call.idempotencyKey).toBe(sent[0]?.call.idempotencyKey);
+    expect(sent[2]?.call.idempotencyKey).not.toBe(sent[0]?.call.idempotencyKey);
+  });
+
+  it('refuses other profiles, disabled creation and invalid modules before contacting Learning', async () => {
+    for (const actor of [session('employee'), session('manager'), session('finance'), session('training', [])]) {
+      expect((await catalog.createPath(actor, definition)).outcome).toBe('rejected');
+    }
+    for (const input of [
+      { ...definition, title: ' ' },
+      { ...definition, modules: [...definition.modules, ...definition.modules] },
+      { ...definition, modules: [{ courseId: 'C1', mandatory: false }] },
+      { ...definition, modules: [{ courseId: '..', mandatory: true }] },
+    ]) expect((await catalog.createPath(session('training'), input)).outcome).toBe('rejected');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('reports an inactive course refusal without claiming the path was created', async () => {
+    answer = { outcome: 'rejected', status: 409, body: { detail: 'Every module must be an active course.' } };
+    const result = await catalog.createPath(session('training'), definition);
+    expect(result.outcome).toBe('rejected');
+    expect(result.payload).toMatchObject({ status: 409, detail: answer.body.detail });
+    expect(result.payload).not.toHaveProperty('done');
+  });
+
+  it('scopes catalogue reads to the user and includes the path revision', async () => {
+    readAnswer = { ...readAnswer, data: { page: 0, totalPages: 1, totalItems: 1, items: [
+      { pathId: 'LP001', title: 'Onboarding', revision: 3, available: true, modules: [] },
+    ] } };
+    const result = await catalog.listPaths(session('manager', ['list_learning_paths']), { personId: BRUNO, query: 'A & B' });
+    expect(result.payload).toMatchObject({ items: [{ pathId: 'LP001', revision: 3 }] });
+    expect(reads).toEqual(['/api/learning/paths/catalogue?page=0&size=5&q=A+%26+B&personId=' + BRUNO]);
+    expect((await catalog.listPaths(session('employee', ['list_learning_paths']), {})).outcome).toBe('rejected');
+    expect(reads).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('assigns the whole path with a relative deadline and reports an existing assignment', async () => {
+    answer = { ...answer, data: { created: false, personId: BRUNO, targetDate: '2027-01-03' } };
+    const result = await catalog.assignPath(session('manager'), { pathId: 'LP001', revision: 3, personId: BRUNO, daysFromToday: 30 });
+    expect(sent).toEqual([{ method: 'POST', call: { token: TOKEN, path: '/api/learning/paths/LP001/assignments',
+      body: { revision: 3, personId: BRUNO, targetDate: '2027-01-13' } } }]);
+    expect(result.payload).toMatchObject({ created: false, targetDate: '2027-01-03' });
+  });
+
+  it('rejects unauthorized and incomplete requests without writing', async () => {
+    const input = { pathId: 'LP001', revision: 0, personId: BRUNO };
+    expect((await catalog.assignPath(session('employee'), { ...input, daysFromToday: 1 })).outcome).toBe('rejected');
+    expect((await catalog.assignPath(session('manager', []), { ...input, daysFromToday: 1 })).outcome).toBe('rejected');
+    expect((await catalog.assignPath(session('training'), input)).outcome).toBe('rejected');
+    expect(sent).toHaveLength(0);
+  });
 });
 
 describe('mark_notifications_read', () => {

@@ -22,6 +22,7 @@ describe('settings', () => {
       mcpDatabasePassword: 'synthetic',
       redis: { host: '127.0.0.1', port: 6379, sentinels: [] },
       ai: {
+        fastMode: false,
         model: 'gpt-6.2-sol',
         routes: {
           light: { model: 'gpt-6.1-terra', effort: 'low' },
@@ -54,6 +55,15 @@ describe('settings', () => {
         cover: { model: 'gpt-image-2', timeoutMs: 100000, limits: { userMaxPerWindow: 10, windowSeconds: 600 } },
       },
     });
+  });
+
+  it('enables fast mode only for local demos with model authentication', () => {
+    const demo = { ...database, LIGHTHOUSE_AI_FAST_MODE: 'true', LIGHTHOUSE_AI_LOCAL_CHATGPT: 'true' };
+    expect(loadSettings(demo).ai.fastMode).toBe(true);
+    expect(loadSettings({ ...demo, LIGHTHOUSE_AI_FAST_MODE: 'false' }).ai.fastMode).toBe(false);
+    expect(() => loadSettings({ ...demo, LIGHTHOUSE_AI_FAST_MODE: 'yes' })).toThrow('must be true or false');
+    expect(() => loadSettings({ ...demo, LIGHTHOUSE_ENVIRONMENT: 'production' })).toThrow('only available for local demos');
+    expect(() => loadSettings({ ...database, LIGHTHOUSE_AI_FAST_MODE: 'true' })).toThrow('requires model authentication');
   });
 
   it('reads the insight key, provider and limits from the environment', () => {

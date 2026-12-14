@@ -115,6 +115,8 @@ insert into learning.certification (certification_id, person_id, name, expiratio
   ('CERT-1', '00000000-0000-0000-0000-000000000201', 'Forklift', date '2031-01-01', 'PENDING_VALIDATION', 'evidence://one', null, timestamptz '2030-06-01 07:00:00+00', 4),
   ('CERT-2', '00000000-0000-0000-0000-000000000202', 'First aid', date '2000-01-01', 'PENDING_VALIDATION', null, 'objects/two', timestamptz '2030-06-01 07:00:00+00', 1);
 
+update learning.certification set paid = true, cost_eur = 325.50 where certification_id = 'CERT-2';
+
 insert into learning.assignment (assignment_id, person_id, course_id, type, assigned_by_person_id, assigned_date, target_date, state, created_at, version) values
   ('AS-1', '00000000-0000-0000-0000-000000000201', 'CA', 'RECOMMENDED', '00000000-0000-0000-0000-000000000101', date '2030-05-10', null, 'ASSIGNED', timestamptz '2030-05-10 08:00:00+00', 2),
   ('AS-2', '00000000-0000-0000-0000-000000000201', 'CB', 'RECOMMENDED', '00000000-0000-0000-0000-000000000101', date '2030-05-11', null, 'ACCEPTED', timestamptz '2030-05-11 08:00:00+00', 3),

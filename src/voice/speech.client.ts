@@ -6,8 +6,8 @@ import { VoiceFailure, voiceFailureOf } from './voice-failure.js';
 const MAX_SPEECH_BYTES = 5 * 1024 * 1024;
 
 const INSTRUCTIONS: Readonly<Record<SpeechLanguage, string>> = {
-  pt: 'Fale em português do Brasil, com voz calorosa, natural e conversacional, como uma pessoa a ajudar um colega. Ritmo calmo, sem soar robótico.',
-  en: 'Speak in a warm, natural, conversational tone, like a helpful colleague. Calm pace, never robotic.',
+  pt: 'Fale em português do Brasil, com naturalidade, como um colega prestativo. Dê leve ênfase à conclusão e faça uma pausa curta antes de uma ressalva. Leia números e prazos com clareza. Use entonação de pergunta apenas em perguntas.',
+  en: 'Speak naturally, like a helpful colleague. Emphasize the main finding lightly and pause briefly before a caveat. Say figures and deadlines clearly. Use a questioning tone only for questions.',
 };
 
 @Injectable()

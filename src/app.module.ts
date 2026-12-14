@@ -11,11 +11,12 @@ import { ProblemDetailsFilter } from './platform/errors/problem-details.filter.j
 import { ALL_ROUTES_PATH, AccessLogMiddleware } from './platform/logging/access-log.middleware.js';
 import { LoggingModule } from './platform/logging/logging.module.js';
 import { RedisModule } from './platform/redis/redis.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 import { TimeModule } from './platform/time/time.module.js';
 import { VoiceModule } from './voice/voice.module.js';
 
 @Module({
-  imports: [ConfigModule, LoggingModule, TimeModule, RedisModule, AuthModule, McpModule, AiModule, VoiceModule, InsightsModule],
+  imports: [ConfigModule, LoggingModule, TimeModule, RedisModule, AuthModule, McpModule, AiModule, VoiceModule, InsightsModule, ReportsModule],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: ProblemDetailsFilter }],
 })

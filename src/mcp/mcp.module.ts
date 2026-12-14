@@ -1,10 +1,14 @@
 import { Module } from '@nestjs/common';
+import { DataFreshness } from '../ai/data-freshness.js';
+import { ReportService } from '../reports/report.service.js';
 import { ActionRunner } from './action-runner.js';
 import { ActionToolRegistry } from './action-tool-registry.js';
 import { ActionTools } from './action-tools.js';
 import { CatalogActions } from './catalog-actions.js';
 import { ComplianceClient } from './compliance-client.js';
 import { DomainVocabulary } from './domain-vocabulary.js';
+import { CertificationFiles } from './certification-files.js';
+import { IfcamTools } from './ifcam-tools.js';
 import { InvestigationTools } from './investigation-tools.js';
 import { LearningClient } from './learning-client.js';
 import { McpBearerGuard } from './mcp-bearer.guard.js';
@@ -25,6 +29,8 @@ import { SqlGuard } from './sql-guard.js';
     McpDatabase,
     SqlGuard,
     ScopedQueryExecutor,
+    DataFreshness,
+    ReportService,
     SchemaCatalog,
     DomainVocabulary,
     McpSessionStore,
@@ -32,6 +38,8 @@ import { SqlGuard } from './sql-guard.js';
     InvestigationTools,
     LearningClient,
     ComplianceClient,
+    CertificationFiles,
+    IfcamTools,
     PersonKpiTools,
     ActionRunner,
     ActionTools,
@@ -41,6 +49,17 @@ import { SqlGuard } from './sql-guard.js';
     ActionToolRegistry,
     McpServerFactory,
   ],
-  exports: [McpSessionStore, InvestigationTools, PersonKpiTools, ActionTools, ScopedQueryExecutor, SqlGuard, SchemaCatalog, DomainVocabulary],
+  exports: [
+    McpSessionStore,
+    InvestigationTools,
+    PersonKpiTools,
+    ActionTools,
+    ScopedQueryExecutor,
+    SqlGuard,
+    SchemaCatalog,
+    DomainVocabulary,
+    DataFreshness,
+    ReportService,
+  ],
 })
 export class McpModule {}

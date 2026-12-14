@@ -23,6 +23,7 @@ export const TEST_SETTINGS: Settings = {
   mcpDatabasePassword: 'unused',
   redis: { host: '127.0.0.1', port: 1, sentinels: [] },
   ai: {
+    fastMode: false,
     model: 'test-model',
     routes: {
       light: { model: 'test-light', effort: 'low' },
