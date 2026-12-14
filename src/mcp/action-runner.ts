@@ -28,6 +28,7 @@ const ACTION_ROLES: Readonly<Record<LearningTool, readonly Role[]>> = {
   assign_course: ['manager', 'training'],
   list_learning_paths: ['manager', 'training'],
   assign_path: ['manager', 'training'],
+  create_path: ['training'],
   create_course: ['training'],
   update_course: ['training'],
   deactivate_course: ['training'],

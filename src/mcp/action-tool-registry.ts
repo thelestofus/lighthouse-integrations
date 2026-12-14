@@ -150,6 +150,17 @@ export class ActionToolRegistry {
       },
       async (input) => toCallToolResult(await this.catalog.listPaths(session, input)),
     );
+    if (offered('create_path')) server.registerTool(
+      'create_path',
+      {
+        description: about('Create one learning path from active analytics.courses in the requested order. Verify IDs and duration_hours with run_sql. If choosing courses for the user, propose the title, ordered course IDs, mandatory flags and total time first, then wait for confirmation. Never count unknown durations as zero. A proposal alone does not authorize creation. Include at least one mandatory module. Creation enrolls nobody. Use assign_path separately only when explicitly requested.'),
+        inputSchema: {
+          title: z.string().trim().min(1).max(160),
+          modules: z.array(z.object({ courseId, mandatory: z.boolean() })).min(1).max(100),
+        },
+      },
+      async (input) => toCallToolResult(await this.catalog.createPath(session, input)),
+    );
     if (offered('assign_path')) server.registerTool(
       'assign_path',
       {

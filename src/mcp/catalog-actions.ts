@@ -34,6 +34,11 @@ export interface AssignmentInput {
   readonly targetDate?: string;
 }
 
+interface NewPathInput {
+  readonly title: string;
+  readonly modules: readonly { readonly courseId: string; readonly mandatory: boolean }[];
+}
+
 interface PathAssignmentInput {
   readonly pathId: string;
   readonly personId: string;
@@ -90,6 +95,22 @@ export class CatalogActions {
       const parsed = pathPage.safeParse(result.data);
       if (!parsed.success) return rejected('Invalid path catalogue response');
       return { outcome: 'success', payload: parsed.data, count: parsed.data.items.length };
+    });
+  }
+
+  createPath(session: InvestigationSession, input: NewPathInput): Promise<ToolResult> {
+    return this.runner.run(session, 'create_path', async (token) => {
+      const title = input.title.trim();
+      const modules = input.modules.map(({ courseId, mandatory }) => ({ courseId, mandatory }));
+      if (!title || title.length > 160) return rejected('Provide a title of up to 160 characters');
+      if (modules.length > 100 || !modules.some((item) => item.mandatory)) return rejected('Choose up to 100 modules including at least one mandatory course');
+      const ids = modules.map((item) => item.courseId);
+      if (new Set(ids).size !== ids.length || !ids.every((id) => COURSE_ID_PATTERN.test(id))) return rejected('Provide distinct valid course IDs');
+      const body = { title, modules };
+      return this.runner.send(session, 'create_path', title, {
+        path: '/api/learning/paths', token, body,
+        idempotencyKey: this.runner.idempotencyKey(session, 'create_path', 'catalogue', JSON.stringify(body)),
+      }, { summary: fieldsOf(['pathId', 'title', 'revision', 'available']) });
     });
   }
 

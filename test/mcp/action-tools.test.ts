@@ -70,7 +70,7 @@ describe('ActionTools availability', () => {
     ]);
     expect(ALL_ACTIONS.filter((tool) => actions.available(session('training'), tool as never))).toEqual([
       'decide_request', 'decide_certification', 'accept_recommendations', 'enrol_course', 'request_training', 'register_certification',
-      'mark_notifications_read', 'assign_course', 'assign_path', 'create_course', 'update_course', 'deactivate_course', 'update_notification_settings',
+      'mark_notifications_read', 'assign_course', 'assign_path', 'create_path', 'create_course', 'update_course', 'deactivate_course', 'update_notification_settings',
       'set_approvers',
     ]);
     expect(ALL_ACTIONS.filter((tool) => actions.available(session('finance'), tool as never))).toEqual(['decide_request', 'mark_notifications_read']);

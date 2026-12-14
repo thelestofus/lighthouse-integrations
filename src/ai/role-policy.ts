@@ -16,6 +16,7 @@ export const actionToolNames = [
   'mark_notifications_read',
   'assign_course',
   'assign_path',
+  'create_path',
   'create_course',
   'update_course',
   'deactivate_course',

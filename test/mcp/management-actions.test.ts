@@ -75,6 +75,43 @@ beforeEach(() => {
 });
 
 describe('learning paths', () => {
+  const definition = { title: 'Onboarding', modules: [{ courseId: 'C2', mandatory: true }, { courseId: 'C1', mandatory: false }] };
+
+  it('creates an ordered path for Training and returns its identity for a later assignment', async () => {
+    answer = { ...answer, status: 201, data: { pathId: 'LP002', revision: 0, available: true, ...definition } };
+    const training = session('training');
+    const result = await catalog.createPath(training, { ...definition, title: '  Onboarding  ' });
+    expect(result.payload).toMatchObject({ done: true, action: 'create_path', pathId: 'LP002', revision: 0, title: 'Onboarding' });
+    expect(sent).toEqual([{ method: 'POST', call: {
+      token: TOKEN, path: '/api/learning/paths', body: definition, idempotencyKey: expect.stringMatching(/^[a-f0-9]{40}$/),
+    } }]);
+    await catalog.createPath(training, definition);
+    await catalog.createPath(training, { ...definition, modules: [...definition.modules].reverse() });
+    expect(sent[1]?.call.idempotencyKey).toBe(sent[0]?.call.idempotencyKey);
+    expect(sent[2]?.call.idempotencyKey).not.toBe(sent[0]?.call.idempotencyKey);
+  });
+
+  it('refuses other profiles, disabled creation and invalid modules before contacting Learning', async () => {
+    for (const actor of [session('employee'), session('manager'), session('finance'), session('training', [])]) {
+      expect((await catalog.createPath(actor, definition)).outcome).toBe('rejected');
+    }
+    for (const input of [
+      { ...definition, title: ' ' },
+      { ...definition, modules: [...definition.modules, ...definition.modules] },
+      { ...definition, modules: [{ courseId: 'C1', mandatory: false }] },
+      { ...definition, modules: [{ courseId: '..', mandatory: true }] },
+    ]) expect((await catalog.createPath(session('training'), input)).outcome).toBe('rejected');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('reports an inactive course refusal without claiming the path was created', async () => {
+    answer = { outcome: 'rejected', status: 409, body: { detail: 'Every module must be an active course.' } };
+    const result = await catalog.createPath(session('training'), definition);
+    expect(result.outcome).toBe('rejected');
+    expect(result.payload).toMatchObject({ status: 409, detail: answer.body.detail });
+    expect(result.payload).not.toHaveProperty('done');
+  });
+
   it('scopes catalogue reads to the user and includes the path revision', async () => {
     readAnswer = { ...readAnswer, data: { page: 0, totalPages: 1, totalItems: 1, items: [
       { pathId: 'LP001', title: 'Onboarding', revision: 3, available: true, modules: [] },
