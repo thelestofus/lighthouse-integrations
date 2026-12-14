@@ -40,7 +40,7 @@ export const TEAM_COMPLIANCE: PreviewQuery = {
 export const MY_CERTIFICATIONS: PreviewQuery = {
   view: 'certifications',
   scope: 'My registered certifications, earliest expiry first.',
-  sql: `select id, name, status, expires_on::text as expires_on, evidence_count, source_ref, count(*) over() as total
+  sql: `select id, name, status, expires_on::text as expires_on, paid, cost_eur, evidence_count, has_evidence_file, has_evidence_reference, source_ref, count(*) over() as total
     from analytics.certifications order by expires_on, id`,
   limit: MAX_TABLE_ROWS,
 };
@@ -48,7 +48,7 @@ export const MY_CERTIFICATIONS: PreviewQuery = {
 export const CERTIFICATIONS: PreviewQuery = {
   view: 'certifications',
   scope: 'PENDING_VALIDATION only, earliest expiry first. Predicted status if validated, not a validation decision.',
-  sql: `select id, name, person_name, status, expires_on::text as expires_on, evidence_count,
+  sql: `select id, name, person_name, status, expires_on::text as expires_on, paid, cost_eur, evidence_count, has_evidence_file, has_evidence_reference,
       compliance_once_validated, source_ref, count(*) over() as total
     from analytics.certifications where status = 'PENDING_VALIDATION' order by expires_on, id`,
   limit: MAX_TABLE_ROWS,

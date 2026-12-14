@@ -4,6 +4,7 @@ import { actionToolNames, type ActionToolName, type RolePolicy } from '../ai/rol
 import { withoutScenario, type Role } from '../platform/auth/user-context.js';
 import { startStopwatch } from '../platform/logging/stopwatch.js';
 import { StructuredLogger } from '../platform/logging/structured-logger.js';
+import { ComplianceClient } from './compliance-client.js';
 import type { InvestigationSession } from './investigation-session.js';
 import type { ToolResult } from './investigation-tools.js';
 import { LearningClient, type LearningCall, type LearningResult } from './learning-client.js';
@@ -14,9 +15,12 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const COURSE_ID_PATTERN = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,40}$/;
 const IDEMPOTENCY_KEY_LENGTH = 40;
 
-type LearningTool = ActionToolName | 'list_learning_paths';
+type ServiceTool = ActionToolName | 'list_learning_paths' | 'get_ifcam_sync' | 'review_certification_files';
 
-const ACTION_ROLES: Readonly<Record<LearningTool, readonly Role[]>> = {
+const ACTION_ROLES: Readonly<Record<ServiceTool, readonly Role[]>> = {
+  review_certification_files: ['training'],
+  get_ifcam_sync: ['training'],
+  run_ifcam_sync: ['training'],
   decide_request: ['manager', 'training', 'finance'],
   decide_certification: ['training'],
   accept_recommendations: ['employee', 'manager', 'training'],
@@ -72,9 +76,10 @@ export class ActionRunner {
     private readonly executor: ScopedQueryExecutor,
     private readonly learning: LearningClient,
     private readonly logger: StructuredLogger,
+    private readonly compliance: ComplianceClient,
   ) {}
 
-  available(session: InvestigationSession, tool: LearningTool): boolean {
+  available(session: InvestigationSession, tool: ServiceTool): boolean {
     return this.permitted(session.user.role, tool) && session.allowsAction(tool);
   }
 
@@ -83,7 +88,7 @@ export class ActionRunner {
     return actionToolNames.filter((tool) => policy.tools.includes(tool) && this.permitted(role, tool));
   }
 
-  async run(session: InvestigationSession, tool: LearningTool, work: (token: string) => Promise<ToolResult>): Promise<ToolResult> {
+  async run(session: InvestigationSession, tool: ServiceTool, work: (token: string) => Promise<ToolResult>): Promise<ToolResult> {
     const elapsedMs = startStopwatch();
     const result = await this.guarded(session, tool, work);
     session.record({ tool, outcome: result.outcome, durationMs: elapsedMs(), rows: result.count });
@@ -98,8 +103,8 @@ export class ActionRunner {
     return rows;
   }
 
-  read(path: string, token: string): Promise<LearningResult> {
-    return this.learning.get(path, token);
+  read(path: string, token: string, timeoutMs?: number): Promise<LearningResult> {
+    return this.learning.get(path, token, timeoutMs);
   }
 
   async send(session: InvestigationSession, tool: ActionToolName, target: string, call: LearningCall, options: ActionSend = {}): Promise<ToolResult> {
@@ -123,11 +128,12 @@ export class ActionRunner {
     this.logger.info('action finished', { operation: 'mcp.action', tool, outcome: result.outcome, status: result.status, targets });
   }
 
-  private permitted(role: Role, tool: LearningTool): boolean {
-    return this.learning.configured && ACTION_ROLES[tool].includes(role);
+  private permitted(role: Role, tool: ServiceTool): boolean {
+    const client = tool === 'get_ifcam_sync' || tool === 'run_ifcam_sync' ? this.compliance : this.learning;
+    return client.configured && ACTION_ROLES[tool].includes(role);
   }
 
-  private async guarded(session: InvestigationSession, tool: LearningTool, work: (token: string) => Promise<ToolResult>): Promise<ToolResult> {
+  private async guarded(session: InvestigationSession, tool: ServiceTool, work: (token: string) => Promise<ToolResult>): Promise<ToolResult> {
     const token = session.actionToken();
     if (!this.available(session, tool) || token === undefined) return rejected('Action disabled for this profile');
     if (!session.reserveToolCall()) return rejected('The tool call budget of this investigation is exhausted');

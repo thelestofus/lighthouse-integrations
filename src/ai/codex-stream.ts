@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
-import { OUTPUT_SCHEMA } from './agent-instructions.js';
+import { OUTPUT_SCHEMA, VOICE_OUTPUT_SCHEMA } from './agent-instructions.js';
 import { AnswerText } from './answer-text.js';
 import type { AgentRun } from './codex-agent-runner.js';
 
@@ -24,6 +24,7 @@ export async function streamTurn(
   prompt: string,
   signal: AbortSignal,
   onText: (delta: string) => void,
+  onSpeech?: (delta: string) => void,
 ): Promise<AgentRun> {
   const home = options.env?.HOME;
   if (!home) throw new Error('Missing isolated Codex home');
@@ -56,7 +57,7 @@ export async function streamTurn(
   let messageId: string | undefined;
   let usage: AgentRun['usage'] = null;
   let finalResponse: string | undefined;
-  const answer = new AnswerText();
+  const answer = new AnswerText(onSpeech);
   try {
     send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'lighthouse', version: '1.0' }, capabilities: null } });
     for await (const line of createInterface({ input: child.stdout })) {
@@ -77,7 +78,8 @@ export async function streamTurn(
         threadId = z.string().parse(result.thread.id);
         send({
           id: 4, method: 'turn/start', params: {
-            threadId, input: [{ type: 'text', text: prompt }], effort: thread.modelReasoningEffort, outputSchema: OUTPUT_SCHEMA,
+            threadId, input: [{ type: 'text', text: prompt }], effort: thread.modelReasoningEffort,
+            outputSchema: onSpeech ? VOICE_OUTPUT_SCHEMA : OUTPUT_SCHEMA,
           },
         });
       }

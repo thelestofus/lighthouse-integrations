@@ -6,6 +6,8 @@ import type { ActionToolName } from '../ai/role-policy.js';
 import { ActionRunner } from './action-runner.js';
 import { ActionTools } from './action-tools.js';
 import { CatalogActions } from './catalog-actions.js';
+import { CertificationFiles, certificationIds } from './certification-files.js';
+import { IfcamTools } from './ifcam-tools.js';
 import type { InvestigationSession } from './investigation-session.js';
 import type { ToolResult } from './investigation-tools.js';
 import { SelfServiceActions } from './self-service-actions.js';
@@ -46,6 +48,8 @@ export class ActionToolRegistry {
     private readonly selfService: SelfServiceActions,
     private readonly catalog: CatalogActions,
     private readonly settings: SettingsActions,
+    private readonly files: CertificationFiles,
+    private readonly ifcam: IfcamTools,
   ) {}
 
   register(server: McpServer, session: InvestigationSession): void {
@@ -54,6 +58,30 @@ export class ActionToolRegistry {
     this.registerSelfService(server, session, offered);
     this.registerCatalog(server, session, offered);
     this.registerSettings(server, session, offered);
+    if (this.runner.available(session, 'review_certification_files')) server.registerTool(
+      'review_certification_files',
+      {
+        description: 'Read uploaded certification files and compare name, issuer, holder and dates against registration. Select matching IDs with has_evidence_file first. Batch up to 10 IDs. Missing fields or differences need human review. This does not authenticate or validate certificates.',
+        inputSchema: { certificationIds },
+      },
+      async (input) => toCallToolResult(await this.files.review(session, input.certificationIds)),
+    );
+    if (this.runner.available(session, 'get_ifcam_sync')) server.registerTool(
+      'get_ifcam_sync',
+      {
+        description: 'Read the latest IFCAM sync for the selected scenario and compare it with the preceding run. Use for existing results, exceptions, comparison or CSV downloads. The app attaches the chart and both authenticated CSV buttons. Never run a new sync for these requests.',
+        inputSchema: {},
+      },
+      async () => toCallToolResult(await this.ifcam.latest(session)),
+    );
+    if (offered('run_ifcam_sync')) server.registerTool(
+      'run_ifcam_sync',
+      {
+        description: about('Run one NEW IFCAM directory sync in the selected scenario. Only for explicit requests to execute now. For history, analysis or downloads only, use get_ifcam_sync. The result includes comparison and exception counts. Highlight issues to review. The app shows charts and CSV buttons automatically. Never invent file links or repeat the action after a timeout.'),
+        inputSchema: {},
+      },
+      async () => toCallToolResult(await this.ifcam.run(session)),
+    );
   }
 
   private registerDecisions(server: McpServer, session: InvestigationSession, offered: Offered): void {
@@ -92,11 +120,12 @@ export class ActionToolRegistry {
     if (offered('send_reminder')) server.registerTool(
       'send_reminder',
       {
-        description: about('Send a reminder to people of the team about their courses.'),
+        description: about('Send a team reminder. For an explicit request to remind ALL direct reports with overdue training, use allOverduePeople with the exact current distinct person count and omit recipients. This resolves the entire group and batches automatically. Never use for a subset, filtered audience or exclusions. For selected people supply recipients only.'),
         inputSchema: {
           dueBy: date,
           message: z.string().min(1).max(1000),
-          recipients: z.array(z.object({ personId: z.string().uuid(), courseIds: z.array(z.string().min(1).max(64)).min(1).max(50) })).min(1).max(50),
+          allOverduePeople: z.number().int().min(1).max(250).optional(),
+          recipients: z.array(z.object({ personId: z.string().uuid(), courseIds: z.array(z.string().min(1).max(64)).min(1).max(50) })).min(1).max(50).optional(),
         },
       },
       async (input) => toCallToolResult(await this.decisions.sendReminder(session, input)),

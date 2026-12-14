@@ -17,6 +17,7 @@ import { ViewCatalogPrompt } from './prompts/view-catalog-prompt.js';
 import { readToolNames } from './role-policy.js';
 
 const ModelOutput = z.object({
+  speech: z.string().trim().optional(),
   answer: z.string(),
   evidence: z.array(
     z.object({
@@ -80,6 +81,7 @@ export class ModelAnswerer implements InvestigationAnswerer {
       bearer: context.bearer,
       signal: context.signal,
       onText: context.onText,
+      onSpeech: context.onSpeech,
     });
     this.logger.info('model run finished', {
       operation: 'ai.model',
@@ -107,6 +109,7 @@ export class ModelAnswerer implements InvestigationAnswerer {
     const charted = placeCharts(parsed.answer, context.session.charts);
     return {
       answer: context.session.requestTables.render(charted.answer),
+      ...(context.onSpeech && parsed.speech ? { speech: parsed.speech } : {}),
       evidence,
       usage: run.usage,
       ...(charted.charts.length > 0 ? { charts: charted.charts } : {}),
@@ -152,7 +155,7 @@ export class ModelAnswerer implements InvestigationAnswerer {
     return evidence;
   }
 
-  private parse(finalResponse: string): Pick<Answer, 'answer' | 'evidence' | 'followUps'> {
+  private parse(finalResponse: string): Pick<Answer, 'answer' | 'speech' | 'evidence' | 'followUps'> {
     try {
       return ModelOutput.parse(JSON.parse(finalResponse));
     } catch {

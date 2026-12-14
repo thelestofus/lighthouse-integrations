@@ -74,7 +74,7 @@ export const queries = {
   pendingRecommendations:
     "select id, course_id, course_title, recommended_by, version, source_ref from analytics.recommendations where state = 'ASSIGNED' order by assigned_date, id",
   certification: (id: string) =>
-    `select id, person_name, name, status, evidence_count, expires_on::text as expires_on, version, source_ref from analytics.certifications where id::text = ${literal(id)}`,
+    `select id, person_name, name, status, evidence_count, has_evidence_file, has_evidence_reference, cost_eur, expires_on::text as expires_on, version, source_ref from analytics.certifications where id::text = ${literal(id)}`,
   paidRequest: (id: string) =>
     `select ${REQUEST_COLUMNS} from analytics.paid_requests where id::text = ${literal(id)}`,
   requestsToDecide: (stage: DecisionStage) =>

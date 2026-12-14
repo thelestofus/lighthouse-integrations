@@ -1,3 +1,4 @@
+import type { ComplianceClient } from '../../src/mcp/compliance-client.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actionToolNames, type RolePolicy } from '../../src/ai/role-policy.js';
 import { ActionRunner } from '../../src/mcp/action-runner.js';
@@ -68,7 +69,7 @@ beforeEach(() => {
     }),
   } as unknown as LearningClient;
   const executor = { run: vi.fn() } as unknown as ScopedQueryExecutor;
-  const runner = new ActionRunner(new SqlGuard(), executor, learning, new LogCapture().logger);
+  const runner = new ActionRunner(new SqlGuard(), executor, learning, new LogCapture().logger, { configured: false } as ComplianceClient);
   selfService = new SelfServiceActions(runner);
   catalog = new CatalogActions(runner, { now: () => new Date('2026-12-14T12:00:00Z') });
   settings = new SettingsActions(runner);

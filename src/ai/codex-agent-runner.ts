@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CodexAuth } from '../platform/config/settings.js';
-import { OUTPUT_SCHEMA, ROCKY_INSTRUCTIONS } from './agent-instructions.js';
+import { OUTPUT_SCHEMA, ROCKY_INSTRUCTIONS, VOICE_INSTRUCTIONS, VOICE_OUTPUT_SCHEMA } from './agent-instructions.js';
 import { streamTurn } from './codex-stream.js';
 import { codexConfig, MCP_BEARER_ENV_VAR, threadOptions } from './codex-thread-config.js';
 import type { ModelSelection, TokenUsage } from './investigation.types.js';
@@ -15,7 +15,7 @@ export interface CodexThreadLike {
 }
 
 export interface CodexLike {
-  stream?(thread: ThreadOptions, prompt: string, signal: AbortSignal, onText: (delta: string) => void): Promise<AgentRun>;
+  stream?(thread: ThreadOptions, prompt: string, signal: AbortSignal, onText: (delta: string) => void, onSpeech?: (delta: string) => void): Promise<AgentRun>;
   startThread(options?: ThreadOptions): CodexThreadLike;
 }
 
@@ -25,7 +25,7 @@ export const CODEX_FACTORY = Symbol('CODEX_FACTORY');
 
 export const realCodexFactory: CodexFactory = (options) => ({
   startThread: (thread) => new Codex(options).startThread(thread),
-  stream: (thread, prompt, signal, onText) => streamTurn(options, thread, prompt, signal, onText),
+  stream: (thread, prompt, signal, onText, onSpeech) => streamTurn(options, thread, prompt, signal, onText, onSpeech),
 });
 
 export interface AgentInput {
@@ -37,6 +37,7 @@ export interface AgentInput {
   readonly bearer: string;
   readonly signal: AbortSignal;
   readonly onText?: (delta: string) => void;
+  readonly onSpeech?: (delta: string) => void;
 }
 
 export interface AgentRun {
@@ -65,7 +66,8 @@ export class CodexAgentRunner {
       const workingDirectory = join(workspace, 'work');
       const home = join(workspace, 'home');
       const instructions = join(workspace, 'rocky.md');
-      await Promise.all([mkdir(workingDirectory), mkdir(home), writeFile(instructions, ROCKY_INSTRUCTIONS)]);
+      const rules = input.onSpeech ? ROCKY_INSTRUCTIONS + '\n' + VOICE_INSTRUCTIONS : ROCKY_INSTRUCTIONS;
+      await Promise.all([mkdir(workingDirectory), mkdir(home), writeFile(instructions, rules)]);
       return await this.runThread(input, workingDirectory, home, instructions);
     } finally {
       await rm(workspace, { recursive: true, force: true });
@@ -87,10 +89,10 @@ export class CodexAgentRunner {
       config: { ...codexConfig(input.mcpUrl, localChatGpt, input.tools), model_instructions_file: instructions },
     });
     const config = threadOptions(input.model.model, workingDirectory, input.model.effort);
-    if (input.onText && codex.stream) return codex.stream(config, input.prompt, input.signal, input.onText);
+    if (input.onText && codex.stream) return codex.stream(config, input.prompt, input.signal, input.onText, input.onSpeech);
     const thread = codex.startThread(config);
     const turn = await thread.run(input.prompt, {
-      outputSchema: OUTPUT_SCHEMA,
+      outputSchema: input.onSpeech ? VOICE_OUTPUT_SCHEMA : OUTPUT_SCHEMA,
       signal: input.signal,
     });
     return { finalResponse: turn.finalResponse, usage: usageOf(turn.usage) };

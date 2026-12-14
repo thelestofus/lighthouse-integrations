@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { decisionStageOf } from '../ai/decision-stage.js';
 import type { ActionToolName, RolePolicy } from '../ai/role-policy.js';
 import type { Role } from '../platform/auth/user-context.js';
-import { ActionRunner, ID_PATTERN, literal, rejected } from './action-runner.js';
+import { ActionRunner, fieldsOf, ID_PATTERN, literal, rejected } from './action-runner.js';
 import type { InvestigationSession } from './investigation-session.js';
 import type { ToolResult } from './investigation-tools.js';
 
@@ -21,7 +21,8 @@ export interface CertificationDecisionInput {
 export interface ReminderInput {
   readonly dueBy: string;
   readonly message: string;
-  readonly recipients: readonly { readonly personId: string; readonly courseIds: readonly string[] }[];
+  readonly allOverduePeople?: number;
+  readonly recipients?: readonly { readonly personId: string; readonly courseIds: readonly string[] }[];
 }
 
 @Injectable()
@@ -99,13 +100,25 @@ export class ActionTools {
   }
 
   sendReminder(session: InvestigationSession, input: ReminderInput): Promise<ToolResult> {
-    return this.runner.run(session, 'send_reminder', (token) =>
-      this.runner.send(session, 'send_reminder', input.recipients.map((recipient) => recipient.personId).join(','), {
+    return this.runner.run(session, 'send_reminder', async (token) => {
+      const { dueBy, message, allOverduePeople, recipients } = input;
+      if (allOverduePeople !== undefined && recipients !== undefined) return rejected('Select only one reminder audience');
+      if (allOverduePeople !== undefined) {
+        const body = { dueBy, message, expectedPeople: allOverduePeople };
+        return this.runner.send(session, 'send_reminder', 'all_overdue', {
+          path: '/api/learning/reminders/overdue',
+          token,
+          body,
+          idempotencyKey: this.runner.idempotencyKey(session, 'send_reminder', JSON.stringify(body), 'SEND'),
+        }, { summary: fieldsOf(['sent', 'alreadyNotified', 'batches']) });
+      }
+      if (!recipients?.length) return rejected('Select a reminder audience');
+      return this.runner.send(session, 'send_reminder', recipients.map((recipient) => recipient.personId).join(','), {
         path: '/api/learning/reminders',
         token,
         body: input,
         idempotencyKey: this.runner.idempotencyKey(session, 'send_reminder', JSON.stringify(input), 'SEND'),
-      }),
-    );
+      });
+    });
   }
 }

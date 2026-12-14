@@ -4,6 +4,29 @@ import { AnswerText } from '../../src/ai/answer-text.js';
 import { InvestigationSession } from '../../src/mcp/investigation-session.js';
 
 describe('answer streaming', () => {
+  it('streams the spoken field first and keeps the full answer separate at every split', () => {
+    const speech = 'Olá 🌊! Há "três" pendências.';
+    const answer = 'Full report\n| Id |\n[[chart:c1]]';
+    const raw = JSON.stringify({ speech, answer, evidence: [{ label: 'hidden' }] }).replace('🌊', '\\ud83c\\udf0a');
+    for (let split = 0; split <= raw.length; split++) {
+      const heard: string[] = [];
+      const reader = new AnswerText((delta) => heard.push(delta));
+      expect(reader.push(raw.slice(0, split)) + reader.push(raw.slice(split))).toBe(answer);
+      expect(heard.join('')).toBe(speech);
+      expect(heard.every((part) => !/[\uD800-\uDBFF]$/.test(part))).toBe(true);
+    }
+  });
+
+  it('starts speaking before the visual answer and never narrates its text', () => {
+    const heard: string[] = [];
+    const reader = new AnswerText((delta) => heard.push(delta));
+    expect(reader.push('{"speech":"Two overdue. ')).toBe('');
+    expect(heard).toEqual(['Two overdue. ']);
+    expect(reader.push('Check today.", "answer":"Full')).toBe('Full');
+    expect(reader.push(' report."}')).toBe(' report.');
+    expect(heard.join('')).toBe('Two overdue. Check today.');
+  });
+
   it('only emits the answer across arbitrary JSON and Unicode boundaries', () => {
     const expected = 'Olá "Ana"!\n🌊 \\x \\u1234\tEvidência';
     const raw = JSON.stringify({ answer: expected, evidence: [{ label: 'hidden' }], followUps: ['hidden'] })

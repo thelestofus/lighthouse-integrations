@@ -2,6 +2,7 @@ import type { RolePolicy } from '../ai/role-policy.js';
 import type { UserContext } from '../platform/auth/user-context.js';
 import { MAX_CHARTS, type Chart, type ChartData } from './charts/chart-spec.js';
 import { ReturnedEvidence } from './returned-evidence.js';
+import type { IfcamSyncReport } from './ifcam-tools.js';
 import { RequestTables } from './request-tables.js';
 
 export const PROPOSAL_TOOL_CALLS = 2;
@@ -21,6 +22,7 @@ export class InvestigationSession {
   private open = true;
   readonly returnedEvidence = new ReturnedEvidence();
   readonly requestTables = new RequestTables();
+  ifcamSync?: IfcamSyncReport;
 
   constructor(
     readonly investigationId: string,

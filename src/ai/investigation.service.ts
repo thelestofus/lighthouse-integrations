@@ -104,6 +104,9 @@ export class InvestigationService {
   ): Promise<Answer> {
     const controller = new AbortController();
     const signal = cancellation ? AbortSignal.any([controller.signal, cancellation]) : controller.signal;
+    const onSpeech = request.spoken ? (text: string) => {
+      if (!signal.aborted) observer?.speech?.(text);
+    } : undefined;
     const onText = observer?.delta && answerDraft(session, (text, charts) => {
       if (!signal.aborted) observer.delta?.(text, charts);
     });
@@ -122,6 +125,7 @@ export class InvestigationService {
           bearer,
           signal,
           onText,
+          onSpeech,
           actionTools: plan.actionTools,
           ...(plan.preview ? { preview: plan.preview } : {}),
           ...(plan.model === undefined ? {} : { model: plan.model }),
@@ -144,7 +148,9 @@ export class InvestigationService {
       investigationId: session.investigationId,
       mode: plan.answerer.mode,
       answer: answer.answer,
+      ...(answer.speech ? { speech: answer.speech } : {}),
       evidence: answer.evidence,
+      ...(session.ifcamSync ? { ifcamSync: session.ifcamSync } : {}),
       dataAsOf: session.allowsTool('run_sql') ? await this.freshness.read(user) : null,
       toolCalls: [...session.toolCalls],
       usage: answer.usage,

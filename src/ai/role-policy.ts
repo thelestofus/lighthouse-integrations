@@ -22,11 +22,12 @@ export const actionToolNames = [
   'deactivate_course',
   'update_notification_settings',
   'set_approvers',
+  'run_ifcam_sync',
 ] as const;
 
 export const PERSON_KPIS_TOOL = 'get_person_kpis';
 
-export const toolNames = [...readToolNames, PERSON_KPIS_TOOL, 'list_learning_paths', ...actionToolNames] as const;
+export const toolNames = [...readToolNames, PERSON_KPIS_TOOL, 'list_learning_paths', 'get_ifcam_sync', 'review_certification_files', ...actionToolNames] as const;
 
 export const SECTIONS_REQUIREMENT = `policy.sections is required and must contain exactly the keys ${PROMPT_SECTION_KEYS.join(', ')}, each a string of up to ${MAX_SECTION_LENGTH} characters`;
 

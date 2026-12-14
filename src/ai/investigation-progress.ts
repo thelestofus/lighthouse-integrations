@@ -8,7 +8,7 @@ import type { InvestigationResponse } from './investigation.types.js';
 
 export const NDJSON_CONTENT_TYPE = 'application/x-ndjson';
 
-const ACTIVITIES = ['list_views', 'describe_view', 'run_sql', CHART_TOOL, REPORT_TOOL] as const;
+const ACTIVITIES = ['list_views', 'describe_view', 'run_sql', CHART_TOOL, REPORT_TOOL, 'review_certification_files', 'get_ifcam_sync', 'run_ifcam_sync'] as const;
 const OUTCOMES = ['success', 'rejected', 'failed'] as const;
 
 export type ProgressActivity = (typeof ACTIVITIES)[number] | 'other';
@@ -22,6 +22,7 @@ export interface ProgressEvent {
 }
 
 export interface InvestigationObserver {
+  speech?(text: string): void;
   delta?(text: string, charts?: readonly Chart[]): void;
   admitted(): void;
   progress(event: ProgressEvent): void;
@@ -64,6 +65,10 @@ export class NdjsonStream implements InvestigationObserver {
 
   progress(event: ProgressEvent): void {
     this.line(event);
+  }
+
+  speech(text: string): void {
+    this.line({ type: 'speech', text });
   }
 
   delta(text: string, charts?: readonly Chart[]): void {

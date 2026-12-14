@@ -59,6 +59,16 @@ describe('analytics views', () => {
     return (await rows(user, `select id from analytics.${view} order by id`)).map((row) => row.id);
   }
 
+  it('distinguishes uploaded evidence from references and reads costs directly from certification registrations', async () => {
+    const sql = 'select id, paid, cost_eur::text as cost, evidence_count, has_evidence_file, has_evidence_reference from analytics.certifications';
+    expect(await rows(training, sql + ' where cost_eur > 0')).toEqual([
+      { id: 'CERT-2', paid: true, cost: '325.50', evidence_count: 1, has_evidence_file: true, has_evidence_reference: false },
+    ]);
+    expect(await rows(employeeA, sql)).toEqual([
+      { id: 'CERT-1', paid: false, cost: '0.00', evidence_count: 1, has_evidence_file: false, has_evidence_reference: true },
+    ]);
+  });
+
   it('shows an employee only their own rows in every view', async () => {
     expect(await ids(employeeA, 'people')).toEqual([PEOPLE.reportA]);
     expect(await ids(employeeA, 'obligations')).toEqual([obligationId('b001'), obligationId('b002')]);

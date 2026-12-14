@@ -1,4 +1,5 @@
 import type { Chart } from '../mcp/charts/chart-spec.js';
+import type { IfcamSyncReport } from '../mcp/ifcam-tools.js';
 import type { InvestigationSession, ToolCallRecord } from '../mcp/investigation-session.js';
 import type { ModelTier, ReasoningEffort } from '../platform/config/model-routes.js';
 import type { ActionToolName } from './role-policy.js';
@@ -111,6 +112,7 @@ export type Proposal =
   | RequestDecisionsProposal;
 
 export interface Answer {
+  readonly speech?: string;
   readonly answer: string;
   readonly evidence: EvidenceRef[];
   readonly usage: TokenUsage | null;
@@ -133,6 +135,7 @@ export interface PreviewQuery {
 }
 
 export interface AnswerContext {
+  readonly onSpeech?: (delta: string) => void;
   readonly onText?: (delta: string) => void;
   readonly preview?: PreviewQuery;
   readonly question: string;
@@ -150,6 +153,8 @@ export interface InvestigationAnswerer {
 }
 
 export interface InvestigationResponse {
+  readonly speech?: string;
+  readonly ifcamSync?: IfcamSyncReport;
   readonly investigationId: string;
   readonly mode: InvestigationMode;
   readonly answer: string;

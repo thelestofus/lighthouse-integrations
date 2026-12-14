@@ -216,6 +216,9 @@ describe('investigations (deterministic mode)', () => {
       version: 4,
       canValidate: true,
     });
+    expect(valid.body.proposal.findings).toContain('Evidence reference only. No file was uploaded.');
+    expect(expired.body.proposal.findings).toContain('An upload is recorded. Its contents were not checked.');
+    expect(expired.body.proposal.findings).toContain('Registered cost: 325.50 EUR.');
     expect(expired.body.proposal).toMatchObject({ certificationId: 'CERT-2', canValidate: false });
     expect(expired.body.proposal.findings).toContain('The certification expired on 2000-01-01.');
   });

@@ -7,6 +7,8 @@ import { ActionTools } from './action-tools.js';
 import { CatalogActions } from './catalog-actions.js';
 import { ComplianceClient } from './compliance-client.js';
 import { DomainVocabulary } from './domain-vocabulary.js';
+import { CertificationFiles } from './certification-files.js';
+import { IfcamTools } from './ifcam-tools.js';
 import { InvestigationTools } from './investigation-tools.js';
 import { LearningClient } from './learning-client.js';
 import { McpBearerGuard } from './mcp-bearer.guard.js';
@@ -36,6 +38,8 @@ import { SqlGuard } from './sql-guard.js';
     InvestigationTools,
     LearningClient,
     ComplianceClient,
+    CertificationFiles,
+    IfcamTools,
     PersonKpiTools,
     ActionRunner,
     ActionTools,

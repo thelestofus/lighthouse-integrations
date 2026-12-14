@@ -10,6 +10,7 @@ import type { RolePolicy } from '../../src/ai/role-policy.js';
 import { MCP_BEARER_ENV_VAR } from '../../src/ai/codex-thread-config.js';
 import { ViewCatalogPrompt } from '../../src/ai/prompts/view-catalog-prompt.js';
 import { DomainVocabulary } from '../../src/mcp/domain-vocabulary.js';
+import { ComplianceClient } from '../../src/mcp/compliance-client.js';
 import { McpSessionStore } from '../../src/mcp/mcp-session-store.js';
 import type { UserContext } from '../../src/platform/auth/user-context.js';
 import { FixtureDatabase } from '../support/fixture-database.js';
@@ -141,6 +142,48 @@ describe('model mode with a fake Codex client', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it('generates speech and a full answer in one model call only for a spoken question', async () => {
+    behavior = async () => ({
+      finalResponse: JSON.stringify({ speech: 'Two overdue.', answer: 'Two overdue. Full details follow.', evidence: [] }),
+      usage: null,
+    });
+    const policy = { ...MODEL_POLICY, skills: [] };
+    const spoken = await request(app.getHttpServer())
+      .post('/internal/ai/investigations')
+      .set('Authorization', 'Bearer ' + await harness.tokens.serviceToken())
+      .set('X-User-Authorization', 'Bearer ' + await harness.userToken('report.a@example.test', 'employee'))
+      .send({ question: 'What is overdue?', policy, spoken: true });
+    expect(spoken.status).toBe(200);
+    expect(spoken.body).toMatchObject({ speech: 'Two overdue.', answer: 'Two overdue. Full details follow.' });
+    expect(factoryCalls).toHaveLength(1);
+    const typed = await harness.ask('report.a@example.test', 'employee', 'What is overdue?', policy);
+    expect(typed.body).not.toHaveProperty('speech');
+    expect(typed.body.answer).toBe(spoken.body.answer);
+  });
+
+  it('attaches only the IFCAM run confirmed by Compliance through the authenticated MCP tool', async () => {
+    const compliance = app.get(ComplianceClient);
+    const run = {
+      id: '550e8400-e29b-41d4-a716-446655440000', scenarioId: '00000000-0000-0000-0000-000000000001',
+      status: 'COMPLETED', referenceDate: '2026-12-10', createdAt: '2026-12-14T12:00:00Z', kept: 5, added: 1,
+      removed: 0, modifiedRecords: 2, fieldChanges: 3, exceptions: 0, quarantined: 0, changesByField: {}, causes: {},
+    };
+    vi.spyOn(compliance, 'configured', 'get').mockReturnValue(true);
+    const post = vi.spyOn(compliance, 'post').mockResolvedValue({ outcome: 'success', status: 200, body: {}, data: run });
+    vi.spyOn(compliance, 'get').mockResolvedValue({ outcome: 'success', status: 200, body: {}, data: { items: [run], totalPages: 1 } });
+    behavior = async (bearer) => {
+      const result = await callNamedTool(mcpUrl, bearer, 'run_ifcam_sync', {});
+      expect(result).toMatchObject({ done: true, current: { id: run.id } });
+      return { finalResponse: JSON.stringify({ answer: 'Completed', evidence: [], ifcamSync: { current: { id: 'invented' } } }), usage: null };
+    };
+    const response = await harness.ask('training.one@example.test', 'training', 'Execute an IFCAM sync now', {
+      ...MODEL_POLICY, tools: ['get_ifcam_sync', 'run_ifcam_sync'], skills: [],
+    });
+    expect(response.status).toBe(200);
+    expect(post).toHaveBeenCalledExactlyOnceWith('/api/compliance/ifcam/syncs', expect.any(String), { scenarioId: run.scenarioId });
+    expect(response.body.ifcamSync).toMatchObject({ executed: true, current: run, previous: null, historyComplete: true });
   });
 
   it('lets the model select a scoped read with fast mode off and renders its verified rows', async () => {

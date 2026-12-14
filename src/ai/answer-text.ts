@@ -1,46 +1,51 @@
-const PREFIX = /^\s*\{\s*"answer"\s*:\s*"/;
+const FIRST_FIELD = /^\s*\{\s*"(answer|speech)"\s*:\s*"/;
+const AFTER_SPEECH = /^\s*,\s*"(answer)"\s*:\s*"/;
 
 export class AnswerText {
   private pending = '';
-  private started = false;
-  private finished = false;
+  private state: 'start' | 'speech' | 'separator' | 'answer' | 'done' = 'start';
+
+  constructor(private readonly onSpeech?: (delta: string) => void) {}
 
   push(delta: string): string {
-    if (this.finished) return '';
+    if (this.state === 'done') return '';
     this.pending += delta;
-    if (!this.started) {
-      const match = PREFIX.exec(this.pending);
+    if (this.state === 'start' || this.state === 'separator') {
+      const match = (this.state === 'start' ? FIRST_FIELD : AFTER_SPEECH).exec(this.pending);
       if (!match) {
-        if (this.pending.length > 64) this.finished = true;
+        if (this.pending.length > 64) this.state = 'done';
         return '';
       }
       this.pending = this.pending.slice(match[0].length);
-      this.started = true;
+      this.state = match[1] === 'speech' ? 'speech' : 'answer';
     }
 
     let end = 0;
-    while (end < this.pending.length) {
-      const char = this.pending[end];
-      if (char === '"') {
-        this.finished = true;
-        break;
-      }
-      const size = char !== '\\' ? 1 : this.pending[end + 1] === 'u' ? 6 : 2;
+    while (end < this.pending.length && this.pending[end] !== '"') {
+      const size = this.pending[end] !== '\\' ? 1 : this.pending[end + 1] === 'u' ? 6 : 2;
       if (end + size > this.pending.length) break;
       end += size;
     }
-    const encoded = this.pending.slice(0, end);
-    this.pending = this.finished ? '' : this.pending.slice(end);
+    const closed = this.pending[end] === '"';
+    let value: string;
     try {
-      const value: string = JSON.parse('"' + encoded + '"');
-      if (!this.finished && /[\uD800-\uDBFF]$/.test(value)) {
-        this.pending = value.slice(-1) + this.pending;
-        return value.slice(0, -1);
-      }
-      return value;
+      value = JSON.parse('"' + this.pending.slice(0, end) + '"');
     } catch {
-      this.finished = true;
+      this.state = 'done';
       return '';
     }
+    this.pending = this.pending.slice(end + (closed ? 1 : 0));
+    if (!closed && /[\uD800-\uDBFF]$/.test(value)) {
+      this.pending = value.slice(-1) + this.pending;
+      value = value.slice(0, -1);
+    }
+    if (this.state === 'speech') {
+      if (value) this.onSpeech?.(value);
+      if (!closed) return '';
+      this.state = 'separator';
+      return this.push('');
+    }
+    if (closed) this.state = 'done';
+    return value;
   }
 }
