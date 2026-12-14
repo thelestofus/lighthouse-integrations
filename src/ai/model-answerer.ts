@@ -2,13 +2,16 @@ import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { placeCharts } from '../mcp/charts/chart-markers.js';
 import { DomainVocabulary } from '../mcp/domain-vocabulary.js';
+import { InvestigationTools } from '../mcp/investigation-tools.js';
 import type { UserContext } from '../platform/auth/user-context.js';
 import { SETTINGS, type Settings } from '../platform/config/settings.js';
+import { startStopwatch } from '../platform/logging/stopwatch.js';
 import { StructuredLogger } from '../platform/logging/structured-logger.js';
 import { buildPrompt } from './agent-prompt.js';
 import { CodexAgentRunner } from './codex-agent-runner.js';
 import { ProposalBuilder } from './deterministic/proposal-builder.js';
 import type { Answer, AnswerContext, EvidenceRef, InvestigationAnswerer } from './investigation.types.js';
+import { fastPreview } from './prompts/fast-preview.js';
 import { renderKnownNames } from './prompts/known-names.js';
 import { ViewCatalogPrompt } from './prompts/view-catalog-prompt.js';
 import { readToolNames } from './role-policy.js';
@@ -56,20 +59,35 @@ export class ModelAnswerer implements InvestigationAnswerer {
     private readonly logger: StructuredLogger,
     private readonly catalog: ViewCatalogPrompt,
     private readonly vocabulary: DomainVocabulary,
+    private readonly tools: InvestigationTools,
   ) {}
 
   async answer(context: AnswerContext): Promise<Answer> {
     const { auth, mcpUrl, limits } = this.settings.ai;
     if (!auth) throw new Error('Codex authentication is required for model mode');
     if (context.model === undefined) throw new Error('A model selection is required for model mode');
+    const elapsedMs = startStopwatch();
+    const prompt = await this.prompt(context);
+    const promptMs = elapsedMs();
+    let firstToolMs: number | undefined;
+    context.session.onRecord(() => { firstToolMs ??= elapsedMs() - promptMs; });
     const run = await this.runner.run({
-      prompt: await this.prompt(context),
+      prompt,
       model: context.model,
       tools: context.session.policy?.tools,
       auth,
       mcpUrl,
       bearer: context.bearer,
       signal: context.signal,
+      onText: context.onText,
+    });
+    this.logger.info('model run finished', {
+      operation: 'ai.model',
+      investigationId: context.session.investigationId,
+      inputCharacters: prompt.length,
+      promptMs,
+      firstToolMs,
+      durationMs: elapsedMs() - promptMs,
     });
     if (run.usage !== null && run.usage.outputTokens > limits.maxOutputTokens) {
       return {
@@ -88,7 +106,7 @@ export class ModelAnswerer implements InvestigationAnswerer {
     const followUps = followUpsOf(parsed.followUps, context.question);
     const charted = placeCharts(parsed.answer, context.session.charts);
     return {
-      answer: charted.answer,
+      answer: context.session.requestTables.render(charted.answer),
       evidence,
       usage: run.usage,
       ...(charted.charts.length > 0 ? { charts: charted.charts } : {}),
@@ -101,13 +119,19 @@ export class ModelAnswerer implements InvestigationAnswerer {
     const { session } = context;
     if (session.policy === undefined) throw new Error('Resolved prompt sections are required for model mode');
     const tools = readToolNames.filter((tool) => session.allowsTool(tool));
+    const canQuery = tools.includes('run_sql');
+    const [catalog, preview] = await Promise.all([
+      canQuery && session.policy.sections.catalog.trim() ? this.catalogFor(session.user) : '',
+      context.preview && canQuery ? fastPreview(session, this.tools, context.preview) : '',
+    ]);
     return buildPrompt({
       question: context.question,
       history: context.history,
       role: session.user.role,
       tools,
       actionTools: context.actionTools,
-      catalog: tools.includes('run_sql') ? await this.catalogFor(session.user) : '',
+      catalog,
+      preview,
       sections: session.policy.sections,
       ...(session.policy.prompt ? { prompt: session.policy.prompt } : {}),
     });

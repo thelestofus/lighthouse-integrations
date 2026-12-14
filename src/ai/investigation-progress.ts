@@ -1,12 +1,14 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import type { Response } from 'express';
 import { CHART_TOOL } from '../mcp/charts/chart-spec.js';
+import type { Chart } from '../mcp/charts/chart-spec.js';
 import type { ToolCallRecord } from '../mcp/investigation-session.js';
+import { REPORT_TOOL } from '../reports/report-tool.js';
 import type { InvestigationResponse } from './investigation.types.js';
 
 export const NDJSON_CONTENT_TYPE = 'application/x-ndjson';
 
-const ACTIVITIES = ['list_views', 'describe_view', 'run_sql', CHART_TOOL] as const;
+const ACTIVITIES = ['list_views', 'describe_view', 'run_sql', CHART_TOOL, REPORT_TOOL] as const;
 const OUTCOMES = ['success', 'rejected', 'failed'] as const;
 
 export type ProgressActivity = (typeof ACTIVITIES)[number] | 'other';
@@ -20,6 +22,7 @@ export interface ProgressEvent {
 }
 
 export interface InvestigationObserver {
+  delta?(text: string, charts?: readonly Chart[]): void;
   admitted(): void;
   progress(event: ProgressEvent): void;
 }
@@ -63,8 +66,18 @@ export class NdjsonStream implements InvestigationObserver {
     this.line(event);
   }
 
+  delta(text: string, charts?: readonly Chart[]): void {
+    this.line({ type: 'delta', text, charts });
+  }
+
   answer(answer: InvestigationResponse): void {
     this.line({ type: 'answer', ...answer });
+    this.response.end();
+  }
+
+  cancelled(): void {
+    if (!this.started) this.admitted();
+    this.line({ type: 'cancelled' });
     this.response.end();
   }
 
@@ -74,6 +87,6 @@ export class NdjsonStream implements InvestigationObserver {
   }
 
   private line(value: object): void {
-    if (!this.response.writableEnded) this.response.write(`${JSON.stringify(value)}\n`);
+    if (!this.response.destroyed && !this.response.writableEnded) this.response.write(`${JSON.stringify(value)}\n`);
   }
 }

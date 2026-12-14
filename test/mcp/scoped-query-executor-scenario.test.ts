@@ -19,21 +19,27 @@ class RecordingClient {
   release(): void {}
 }
 
-async function settingValues(user: UserContext): Promise<unknown[] | undefined> {
+async function scopedCalls(user: UserContext) {
   const client = new RecordingClient();
   const database = { pool: { connect: async () => client } } as unknown as McpDatabase;
   const validation = new SqlGuard().validate('select id from analytics.people');
   if (!validation.valid) throw new Error('Guard rejected the query');
   await new ScopedQueryExecutor(database, new LogCapture().logger).run(user, validation.sql);
-  return client.calls.find((call) => call.text.includes('lighthouse.scenario_id'))?.values;
+  return client.calls;
 }
 
 describe('ScopedQueryExecutor scenario setting', () => {
   it('passes the selected scenario as the third setting', async () => {
-    expect(await settingValues({ ...training, scenarioId: SCENARIO })).toEqual([training.email, 'training', SCENARIO]);
+    const calls = await scopedCalls({ ...training, scenarioId: SCENARIO });
+    expect(calls).toHaveLength(4);
+    expect(calls[0]?.text).toBe("BEGIN READ ONLY; SET LOCAL statement_timeout = '5s'; SET LOCAL search_path = pg_catalog");
+    expect(calls[1]?.text).toContain('lighthouse.scenario_id');
+    expect(calls[1]?.values).toEqual([training.email, 'training', SCENARIO]);
+    expect(calls[2]?.text).toContain('analytics');
+    expect(calls[3]?.text).toBe('ROLLBACK');
   });
 
   it('passes an empty third setting without a selection', async () => {
-    expect(await settingValues(training)).toEqual([training.email, 'training', '']);
+    expect((await scopedCalls(training))[1]?.values).toEqual([training.email, 'training', '']);
   });
 });

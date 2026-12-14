@@ -6,6 +6,7 @@ export const MAX_HISTORY_ANSWER_LENGTH = 1200;
 
 export interface PromptInput extends InstructionContext {
   readonly prompt?: string;
+  readonly preview?: string;
   readonly question: string;
   readonly history: readonly ConversationTurn[];
 }
@@ -27,6 +28,7 @@ export function buildPrompt(input: PromptInput): string {
     composeInstructions(input),
     ...(input.prompt ? ['Additional role instructions:', input.prompt] : []),
     ...historySection(input.history),
+    ...(input.preview ? [input.preview] : []),
     `Question:\n${input.question}`,
   ].join('\n\n');
 }

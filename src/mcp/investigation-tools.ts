@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
+import type { PreviewQuery } from '../ai/investigation.types.js';
 import type { UserContext } from '../platform/auth/user-context.js';
 import { startStopwatch } from '../platform/logging/stopwatch.js';
 import { StructuredLogger } from '../platform/logging/structured-logger.js';
 import { ANALYTICS_SCHEMA } from './allowed-sql.js';
 import { chartFrom } from './charts/chart-builder.js';
 import { chartMarker } from './charts/chart-markers.js';
-import { CHART_TOOL, MAX_CHARTS, type ChartRequest } from './charts/chart-spec.js';
+import { CHART_TOOL, MAX_CHARTS, type Chart, type ChartRequest } from './charts/chart-spec.js';
 import type { InvestigationSession } from './investigation-session.js';
+import { ReportService } from '../reports/report.service.js';
+import { REPORT_PREVIEW_ROWS, REPORT_TOOL, type ReportToolInput } from '../reports/report-tool.js';
 import { SchemaCatalog } from './schema-catalog.js';
 import { ScopedQueryExecutor } from './scoped-query-executor.js';
 import { SqlGuard } from './sql-guard.js';
@@ -15,10 +18,11 @@ const MAX_EVIDENCE_IDS = 50;
 const EVIDENCE_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
 const ID_COLUMN = 'id';
 const CHART_PREVIEW_ROWS = 20;
+const MAX_PREVIEW_CHARACTERS = 8192;
 
 export type ToolOutcome = 'success' | 'rejected' | 'failed';
 
-type ScopedRows = { readonly rows: Record<string, unknown>[]; readonly truncated: boolean } | { readonly reasons: readonly string[] };
+export type ScopedRows = { readonly rows: Record<string, unknown>[]; readonly truncated: boolean } | { readonly reasons: readonly string[] };
 
 export interface ToolResult {
   readonly outcome: ToolOutcome;
@@ -28,6 +32,16 @@ export interface ToolResult {
 
 function rejected(message: string, extra: Record<string, unknown> = {}): ToolResult {
   return { outcome: 'rejected', payload: { error: message, ...extra }, count: 0 };
+}
+
+function reportChartOf(chart: Chart): Record<string, unknown> {
+  return {
+    marker: chartMarker(chart.id),
+    title: chart.title,
+    rows: chart.rows.length,
+    truncated: chart.truncated,
+    preview: chart.rows.slice(0, REPORT_PREVIEW_ROWS),
+  };
 }
 
 function quoteLiteral(value: string): string {
@@ -45,6 +59,7 @@ export class InvestigationTools {
     private readonly executor: ScopedQueryExecutor,
     private readonly catalog: SchemaCatalog,
     private readonly logger: StructuredLogger,
+    private readonly reports: ReportService,
   ) {}
 
   listViews(session: InvestigationSession): Promise<ToolResult> {
@@ -67,6 +82,11 @@ export class InvestigationTools {
     return this.execute(session, 'run_sql', () => this.runValidated(session, sql, user));
   }
 
+  preview(session: InvestigationSession, preview: PreviewQuery): Promise<ToolResult> {
+    const bounded = `${preview.sql} limit ${preview.limit + 1}`;
+    return this.execute(session, 'run_sql', () => this.runValidated(session, bounded, session.user, preview));
+  }
+
   buildChart(session: InvestigationSession, request: ChartRequest): Promise<ToolResult> {
     return this.execute(session, CHART_TOOL, async () => {
       if (!session.canAddChart) return rejected(`An answer holds at most ${MAX_CHARTS} charts`);
@@ -80,6 +100,25 @@ export class InvestigationTools {
         outcome: 'success',
         payload: { marker: chartMarker(chart.id), rows: chart.rows.length, truncated: chart.truncated, preview: chart.rows.slice(0, CHART_PREVIEW_ROWS) },
         count: chart.rows.length,
+      };
+    });
+  }
+
+  buildReport(session: InvestigationSession, input: ReportToolInput): Promise<ToolResult> {
+    return this.execute(session, REPORT_TOOL, async () => {
+      const build = await this.reports.build(session.user, input.report, input, {
+        capacity: session.remainingCharts,
+        source: (sql) => this.scopedRows(session, sql),
+      });
+      if ('unknown' in build) return rejected(`Report ${input.report} is not offered to this profile`);
+      if ('invalid' in build) return rejected(build.invalid);
+      const stored = build.report.charts.map(({ id: _id, ...chart }) => session.addChart(chart) ?? chart.title);
+      const charts = stored.filter((chart): chart is Chart => typeof chart !== 'string');
+      const skipped = [...stored.filter((chart) => typeof chart === 'string'), ...build.report.skipped];
+      return {
+        outcome: 'success',
+        payload: { charts: charts.map(reportChartOf), skipped },
+        count: charts.reduce((total, chart) => total + chart.rows.length, 0),
       };
     });
   }
@@ -109,18 +148,29 @@ export class InvestigationTools {
     return undefined;
   }
 
-  private async runValidated(session: InvestigationSession, sql: string, user: UserContext = session.user): Promise<ToolResult> {
-    const scoped = await this.scopedRows(session, sql, user);
+  private async runValidated(session: InvestigationSession, sql: string, user: UserContext = session.user, preview?: PreviewQuery): Promise<ToolResult> {
+    const scoped = await this.scopedRows(session, sql, user, preview);
     if ('reasons' in scoped) return rejected('The SQL was refused', { reasons: scoped.reasons });
-    return { outcome: 'success', payload: { rows: scoped.rows, truncated: scoped.truncated }, count: scoped.rows.length };
+    const payload = {
+      rows: scoped.rows,
+      truncated: scoped.truncated,
+      ...(preview ? { view: preview.view, scope: preview.scope } : {}),
+      ...(preview?.view === 'training_requests' && scoped.rows.length > 0
+        ? { tableMarkers: session.requestTables.register(scoped.rows) }
+        : {}),
+    };
+    return { outcome: 'success', payload, count: scoped.rows.length };
   }
 
-  private async scopedRows(session: InvestigationSession, sql: string, user: UserContext = session.user): Promise<ScopedRows> {
+  private async scopedRows(session: InvestigationSession, sql: string, user: UserContext = session.user, preview?: PreviewQuery): Promise<ScopedRows> {
     const validation = this.guard.validate(sql);
     if (!validation.valid) return { reasons: validation.reasons };
-    const { rows, truncated } = await this.executor.run(user, validation.sql);
-    session.returnedEvidence.record(validation.views, rows);
-    return { rows, truncated };
+    if (preview && !validation.views.includes(preview.view)) return { reasons: ['Invalid preview view'] };
+    const result = await this.executor.run(user, validation.sql);
+    const rows = preview ? result.rows.slice(0, preview.limit) : result.rows;
+    if (preview && JSON.stringify(rows).length > MAX_PREVIEW_CHARACTERS) return { reasons: ['Preview too large'] };
+    session.returnedEvidence.record(preview ? [preview.view] : validation.views, rows);
+    return { rows, truncated: result.truncated || rows.length < result.rows.length };
   }
 
   private async execute(

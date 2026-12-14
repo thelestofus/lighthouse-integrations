@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { DataFreshness } from '../ai/data-freshness.js';
+import { ReportService } from '../reports/report.service.js';
 import { ActionRunner } from './action-runner.js';
 import { ActionToolRegistry } from './action-tool-registry.js';
 import { ActionTools } from './action-tools.js';
@@ -25,6 +27,8 @@ import { SqlGuard } from './sql-guard.js';
     McpDatabase,
     SqlGuard,
     ScopedQueryExecutor,
+    DataFreshness,
+    ReportService,
     SchemaCatalog,
     DomainVocabulary,
     McpSessionStore,
@@ -41,6 +45,17 @@ import { SqlGuard } from './sql-guard.js';
     ActionToolRegistry,
     McpServerFactory,
   ],
-  exports: [McpSessionStore, InvestigationTools, PersonKpiTools, ActionTools, ScopedQueryExecutor, SqlGuard, SchemaCatalog, DomainVocabulary],
+  exports: [
+    McpSessionStore,
+    InvestigationTools,
+    PersonKpiTools,
+    ActionTools,
+    ScopedQueryExecutor,
+    SqlGuard,
+    SchemaCatalog,
+    DomainVocabulary,
+    DataFreshness,
+    ReportService,
+  ],
 })
 export class McpModule {}

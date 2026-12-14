@@ -25,6 +25,7 @@ export class FakeClock implements Clock {
 }
 
 export interface HarnessOptions {
+  readonly fastMode?: boolean;
   readonly auth?: CodexAuth;
   readonly limits?: Partial<AiLimits>;
   readonly codexFactory?: CodexFactory;
@@ -49,6 +50,7 @@ export class InvestigationHarness {
       ...TEST_SETTINGS,
       ai: {
         ...TEST_SETTINGS.ai,
+        fastMode: options.fastMode ?? TEST_SETTINGS.ai.fastMode,
         ...(options.auth === undefined ? {} : { auth: options.auth }),
         limits: { ...TEST_SETTINGS.ai.limits, ...options.limits },
       },

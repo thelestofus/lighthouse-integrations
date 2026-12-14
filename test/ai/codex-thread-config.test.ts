@@ -17,7 +17,7 @@ describe('codex thread config', () => {
         url: 'http://127.0.0.1:8083/internal/mcp',
         bearer_token_env_var: MCP_BEARER_ENV_VAR,
         required: true,
-        enabled_tools: ['list_views', 'describe_view', 'run_sql', 'build_chart', 'get_evidence'],
+        enabled_tools: ['list_views', 'describe_view', 'run_sql', 'build_chart', 'build_report', 'get_evidence'],
         omit_tools_from: ['deferred', 'code_mode'],
         default_tools_approval_mode: 'approve',
       },

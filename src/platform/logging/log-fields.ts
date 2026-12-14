@@ -7,6 +7,8 @@ export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set([
   'operation',
   'outcome',
   'durationMs',
+  'promptMs',
+  'firstToolMs',
   'count',
   'truncated',
   'method',
@@ -22,6 +24,7 @@ export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set([
   'droppedEvidence',
   'tier',
   'effort',
+  'fastMode',
   'inputTokens',
   'cachedInputTokens',
   'outputTokens',
@@ -34,6 +37,8 @@ export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set([
   'action',
   'kind',
   'attempts',
+  'report',
+  'chart',
 ]);
 
 const EMAIL_PATTERN = /[^\s@"'<>]+@[^\s@"'<>]+/g;

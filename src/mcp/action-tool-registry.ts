@@ -142,6 +142,25 @@ export class ActionToolRegistry {
   }
 
   private registerCatalog(server: McpServer, session: InvestigationSession, offered: Offered): void {
+    if (this.runner.available(session, 'list_learning_paths')) server.registerTool(
+      'list_learning_paths',
+      {
+        description: 'List learning paths with ordered modules to compare or recommend. Optional personId (analytics.people.person_id) includes assignments, deadlines and progress for one visible person. For a recommendation only, never assign. Search by title or path ID, pages start at zero.',
+        inputSchema: { query: z.string().max(160).optional(), personId: z.string().uuid().optional(), page: z.number().int().nonnegative().optional() },
+      },
+      async (input) => toCallToolResult(await this.catalog.listPaths(session, input)),
+    );
+    if (offered('assign_path')) server.registerTool(
+      'assign_path',
+      {
+        description: about('Assign one existing learning path to one person. First use list_learning_paths for the exact pathId and revision. Resolve the person via analytics.people, ask if ambiguous. Use either an explicit targetDate or daysFromToday for a relative deadline. Ask if missing. A manager can assign only to direct reports. If created is false the original assignment is unchanged.'),
+        inputSchema: {
+          pathId: z.string().min(1).max(100), revision: z.number().int().nonnegative(), personId: z.string().uuid(),
+          targetDate: date.optional(), daysFromToday: z.number().int().nonnegative().max(36500).optional(),
+        },
+      },
+      async (input) => toCallToolResult(await this.catalog.assignPath(session, input)),
+    );
     if (offered('assign_course')) server.registerTool(
       'assign_course',
       {

@@ -14,7 +14,9 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const COURSE_ID_PATTERN = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,40}$/;
 const IDEMPOTENCY_KEY_LENGTH = 40;
 
-const ACTION_ROLES: Readonly<Record<ActionToolName, readonly Role[]>> = {
+type LearningTool = ActionToolName | 'list_learning_paths';
+
+const ACTION_ROLES: Readonly<Record<LearningTool, readonly Role[]>> = {
   decide_request: ['manager', 'training', 'finance'],
   decide_certification: ['training'],
   accept_recommendations: ['employee', 'manager', 'training'],
@@ -24,6 +26,8 @@ const ACTION_ROLES: Readonly<Record<ActionToolName, readonly Role[]>> = {
   register_certification: ['employee', 'manager', 'training'],
   mark_notifications_read: ['employee', 'manager', 'training', 'finance'],
   assign_course: ['manager', 'training'],
+  list_learning_paths: ['manager', 'training'],
+  assign_path: ['manager', 'training'],
   create_course: ['training'],
   update_course: ['training'],
   deactivate_course: ['training'],
@@ -69,7 +73,7 @@ export class ActionRunner {
     private readonly logger: StructuredLogger,
   ) {}
 
-  available(session: InvestigationSession, tool: ActionToolName): boolean {
+  available(session: InvestigationSession, tool: LearningTool): boolean {
     return this.permitted(session.user.role, tool) && session.allowsAction(tool);
   }
 
@@ -78,7 +82,7 @@ export class ActionRunner {
     return actionToolNames.filter((tool) => policy.tools.includes(tool) && this.permitted(role, tool));
   }
 
-  async run(session: InvestigationSession, tool: ActionToolName, work: (token: string) => Promise<ToolResult>): Promise<ToolResult> {
+  async run(session: InvestigationSession, tool: LearningTool, work: (token: string) => Promise<ToolResult>): Promise<ToolResult> {
     const elapsedMs = startStopwatch();
     const result = await this.guarded(session, tool, work);
     session.record({ tool, outcome: result.outcome, durationMs: elapsedMs(), rows: result.count });
@@ -97,7 +101,8 @@ export class ActionRunner {
     return this.learning.get(path, token);
   }
 
-  async send(tool: ActionToolName, target: string, call: LearningCall, options: ActionSend = {}): Promise<ToolResult> {
+  async send(session: InvestigationSession, tool: ActionToolName, target: string, call: LearningCall, options: ActionSend = {}): Promise<ToolResult> {
+    if (!session.isOpen) return rejected('The investigation is closed');
     const result = options.method === 'PUT' ? await this.learning.put(call) : await this.learning.post(call);
     this.logAction(tool, result, target.split(',').length);
     if (result.outcome !== 'success') return refusalOf(result);
@@ -117,11 +122,11 @@ export class ActionRunner {
     this.logger.info('action finished', { operation: 'mcp.action', tool, outcome: result.outcome, status: result.status, targets });
   }
 
-  private permitted(role: Role, tool: ActionToolName): boolean {
+  private permitted(role: Role, tool: LearningTool): boolean {
     return this.learning.configured && ACTION_ROLES[tool].includes(role);
   }
 
-  private async guarded(session: InvestigationSession, tool: ActionToolName, work: (token: string) => Promise<ToolResult>): Promise<ToolResult> {
+  private async guarded(session: InvestigationSession, tool: LearningTool, work: (token: string) => Promise<ToolResult>): Promise<ToolResult> {
     const token = session.actionToken();
     if (!this.available(session, tool) || token === undefined) return rejected('Action disabled for this profile');
     if (!session.reserveToolCall()) return rejected('The tool call budget of this investigation is exhausted');

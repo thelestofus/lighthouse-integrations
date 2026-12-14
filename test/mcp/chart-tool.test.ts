@@ -9,6 +9,7 @@ import { ScopedQueryExecutor } from '../../src/mcp/scoped-query-executor.js';
 import { SqlGuard } from '../../src/mcp/sql-guard.js';
 import type { Role, UserContext } from '../../src/platform/auth/user-context.js';
 import type { StructuredLogger } from '../../src/platform/logging/structured-logger.js';
+import type { ReportService } from '../../src/reports/report.service.js';
 import { FixtureDatabase } from '../support/fixture-database.js';
 import { LogCapture } from '../support/log-capture.js';
 import { TEST_SECTIONS } from '../support/prompt-sections.js';
@@ -16,6 +17,7 @@ import { TEST_SECTIONS } from '../support/prompt-sections.js';
 const MAX_TOOL_CALLS = 12;
 const logger = { info: () => undefined } as unknown as StructuredLogger;
 const catalog = {} as SchemaCatalog;
+const reports = {} as ReportService;
 
 function person(email: string, role: Role): UserContext {
   return { subject: `subject-${email}`, username: email, email, role };
@@ -47,7 +49,7 @@ function fakeTools(executed: { count: number }, rows: Record<string, unknown>[] 
       return { rows, truncated: false };
     },
   } as unknown as ScopedQueryExecutor;
-  return new InvestigationTools(new SqlGuard(), executor, catalog, logger);
+  return new InvestigationTools(new SqlGuard(), executor, catalog, logger, reports);
 }
 
 describe('build_chart', () => {
@@ -121,7 +123,7 @@ describe('build_chart over the scoped views', () => {
     fixture = await FixtureDatabase.start();
     const capture = new LogCapture();
     database = fixture.mcpDatabase(capture.logger);
-    tools = new InvestigationTools(new SqlGuard(), new ScopedQueryExecutor(database, capture.logger), catalog, capture.logger);
+    tools = new InvestigationTools(new SqlGuard(), new ScopedQueryExecutor(database, capture.logger), catalog, capture.logger, reports);
   });
 
   afterAll(async () => {

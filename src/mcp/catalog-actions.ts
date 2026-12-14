@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { CLOCK, type Clock } from '../platform/time/clock.js';
 import { ActionRunner, COURSE_ID_PATTERN, fieldsOf, rejected } from './action-runner.js';
 import type { InvestigationSession } from './investigation-session.js';
 import type { ToolResult } from './investigation-tools.js';
@@ -33,6 +34,23 @@ export interface AssignmentInput {
   readonly targetDate?: string;
 }
 
+interface PathAssignmentInput {
+  readonly pathId: string;
+  readonly personId: string;
+  readonly revision: number;
+  readonly targetDate?: string;
+  readonly daysFromToday?: number;
+}
+
+const pathPage = z.object({
+  page: z.number(), totalPages: z.number(), totalItems: z.number(),
+  items: z.array(z.object({
+    pathId: z.string(), revision: z.number(), title: z.string(), available: z.boolean(),
+    assignedOn: z.string().nullish(), dueOn: z.string().nullish(), percent: z.number().nullish(),
+    modules: z.array(z.object({ courseId: z.string(), title: z.string(), mandatory: z.boolean(), active: z.boolean() })),
+  })),
+});
+
 const courseView = z.object({
   id: z.string(),
   title: z.string(),
@@ -60,12 +78,42 @@ function assignmentSummary(data: unknown): Record<string, unknown> {
 
 @Injectable()
 export class CatalogActions {
-  constructor(private readonly runner: ActionRunner) {}
+  constructor(private readonly runner: ActionRunner, @Inject(CLOCK) private readonly clock: Clock) {}
+
+  listPaths(session: InvestigationSession, input: { query?: string; personId?: string; page?: number }): Promise<ToolResult> {
+    return this.runner.run(session, 'list_learning_paths', async (token) => {
+      const params = new URLSearchParams({ page: String(input.page ?? 0), size: '5' });
+      if (input.query) params.set('q', input.query);
+      if (input.personId) params.set('personId', input.personId);
+      const result = await this.runner.read('/api/learning/paths/catalogue?' + params, token);
+      if (result.outcome !== 'success') return { outcome: result.outcome, payload: { error: 'Learning paths unavailable', status: result.status }, count: 0 };
+      const parsed = pathPage.safeParse(result.data);
+      if (!parsed.success) return rejected('Invalid path catalogue response');
+      return { outcome: 'success', payload: parsed.data, count: parsed.data.items.length };
+    });
+  }
+
+  assignPath(session: InvestigationSession, input: PathAssignmentInput): Promise<ToolResult> {
+    return this.runner.run(session, 'assign_path', async (token) => {
+      if (!/^[A-Za-z0-9_-]+$/.test(input.pathId)) return rejected('The learning path id is not valid');
+      if ((input.targetDate === undefined) === (input.daysFromToday === undefined)) return rejected('Provide exactly one deadline');
+      let targetDate = input.targetDate;
+      if (input.daysFromToday !== undefined) {
+        const date = new Date(this.clock.now());
+        date.setUTCDate(date.getUTCDate() + input.daysFromToday);
+        targetDate = date.toISOString().slice(0, 10);
+      }
+      return this.runner.send(session, 'assign_path', input.pathId, {
+        path: '/api/learning/paths/' + encodeURIComponent(input.pathId) + '/assignments',
+        token, body: { personId: input.personId, targetDate, revision: input.revision },
+      }, { summary: fieldsOf(['created', 'personId', 'targetDate']) });
+    });
+  }
 
   createCourse(session: InvestigationSession, input: NewCourseInput): Promise<ToolResult> {
     return this.runner.run(session, 'create_course', async (token) => {
       if (!COURSE_ID_PATTERN.test(input.courseId)) return rejected('The course id is not valid');
-      return this.runner.send('create_course', input.courseId, { path: '/api/learning/catalog', token, body: input }, { summary: fieldsOf(['id', 'version']) });
+      return this.runner.send(session, 'create_course', input.courseId, { path: '/api/learning/catalog', token, body: input }, { summary: fieldsOf(['id', 'version']) });
     });
   }
 
@@ -89,7 +137,7 @@ export class CatalogActions {
         description: input.description ?? course.description ?? null,
         expectedVersion: course.version,
       };
-      return this.runner.send('update_course', input.courseId, { path: coursePath(input.courseId), token, body }, {
+      return this.runner.send(session, 'update_course', input.courseId, { path: coursePath(input.courseId), token, body }, {
         method: 'PUT',
         summary: (data) => ({ changed, ...fieldsOf(['version'])(data) }),
       });
@@ -99,7 +147,7 @@ export class CatalogActions {
   deactivateCourse(session: InvestigationSession, courseId: string): Promise<ToolResult> {
     return this.runner.run(session, 'deactivate_course', async (token) => {
       if (!COURSE_ID_PATTERN.test(courseId)) return rejected('The course id is not valid');
-      return this.runner.send('deactivate_course', courseId, { path: `${coursePath(courseId)}/deactivate`, token, body: {} }, { summary: fieldsOf(['active']) });
+      return this.runner.send(session, 'deactivate_course', courseId, { path: `${coursePath(courseId)}/deactivate`, token, body: {} }, { summary: fieldsOf(['active']) });
     });
   }
 
@@ -107,7 +155,7 @@ export class CatalogActions {
     return this.runner.run(session, 'assign_course', async (token) => {
       if (!COURSE_ID_PATTERN.test(input.courseId)) return rejected('The course id is not valid');
       if (input.type === 'MANDATORY' && input.targetDate === undefined) return rejected('A mandatory assignment needs the target date the person gave');
-      return this.runner.send('assign_course', input.courseId, {
+      return this.runner.send(session, 'assign_course', input.courseId, {
         path: '/api/learning/assignments/bulk',
         token,
         body: { courseId: input.courseId, personIds: input.personIds, type: input.type, targetDate: input.targetDate ?? null },

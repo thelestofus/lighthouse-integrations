@@ -70,8 +70,38 @@ beforeEach(() => {
   const executor = { run: vi.fn() } as unknown as ScopedQueryExecutor;
   const runner = new ActionRunner(new SqlGuard(), executor, learning, new LogCapture().logger);
   selfService = new SelfServiceActions(runner);
-  catalog = new CatalogActions(runner);
+  catalog = new CatalogActions(runner, { now: () => new Date('2026-12-14T12:00:00Z') });
   settings = new SettingsActions(runner);
+});
+
+describe('learning paths', () => {
+  it('scopes catalogue reads to the user and includes the path revision', async () => {
+    readAnswer = { ...readAnswer, data: { page: 0, totalPages: 1, totalItems: 1, items: [
+      { pathId: 'LP001', title: 'Onboarding', revision: 3, available: true, modules: [] },
+    ] } };
+    const result = await catalog.listPaths(session('manager', ['list_learning_paths']), { personId: BRUNO, query: 'A & B' });
+    expect(result.payload).toMatchObject({ items: [{ pathId: 'LP001', revision: 3 }] });
+    expect(reads).toEqual(['/api/learning/paths/catalogue?page=0&size=5&q=A+%26+B&personId=' + BRUNO]);
+    expect((await catalog.listPaths(session('employee', ['list_learning_paths']), {})).outcome).toBe('rejected');
+    expect(reads).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('assigns the whole path with a relative deadline and reports an existing assignment', async () => {
+    answer = { ...answer, data: { created: false, personId: BRUNO, targetDate: '2027-01-03' } };
+    const result = await catalog.assignPath(session('manager'), { pathId: 'LP001', revision: 3, personId: BRUNO, daysFromToday: 30 });
+    expect(sent).toEqual([{ method: 'POST', call: { token: TOKEN, path: '/api/learning/paths/LP001/assignments',
+      body: { revision: 3, personId: BRUNO, targetDate: '2027-01-13' } } }]);
+    expect(result.payload).toMatchObject({ created: false, targetDate: '2027-01-03' });
+  });
+
+  it('rejects unauthorized and incomplete requests without writing', async () => {
+    const input = { pathId: 'LP001', revision: 0, personId: BRUNO };
+    expect((await catalog.assignPath(session('employee'), { ...input, daysFromToday: 1 })).outcome).toBe('rejected');
+    expect((await catalog.assignPath(session('manager', []), { ...input, daysFromToday: 1 })).outcome).toBe('rejected');
+    expect((await catalog.assignPath(session('training'), input)).outcome).toBe('rejected');
+    expect(sent).toHaveLength(0);
+  });
 });
 
 describe('mark_notifications_read', () => {

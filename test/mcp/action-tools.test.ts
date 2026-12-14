@@ -66,11 +66,11 @@ describe('ActionTools availability', () => {
     ]);
     expect(ALL_ACTIONS.filter((tool) => actions.available(session('manager'), tool as never))).toEqual([
       'decide_request', 'accept_recommendations', 'enrol_course', 'send_reminder', 'request_training', 'register_certification',
-      'mark_notifications_read', 'assign_course',
+      'mark_notifications_read', 'assign_course', 'assign_path',
     ]);
     expect(ALL_ACTIONS.filter((tool) => actions.available(session('training'), tool as never))).toEqual([
       'decide_request', 'decide_certification', 'accept_recommendations', 'enrol_course', 'request_training', 'register_certification',
-      'mark_notifications_read', 'assign_course', 'create_course', 'update_course', 'deactivate_course', 'update_notification_settings',
+      'mark_notifications_read', 'assign_course', 'assign_path', 'create_course', 'update_course', 'deactivate_course', 'update_notification_settings',
       'set_approvers',
     ]);
     expect(ALL_ACTIONS.filter((tool) => actions.available(session('finance'), tool as never))).toEqual(['decide_request', 'mark_notifications_read']);
@@ -97,6 +97,15 @@ describe('ActionTools availability', () => {
 });
 
 describe('decide_request', () => {
+  it('does not send an action when cancellation arrives during the validation query', async () => {
+    const current = session('training');
+    rows = [{ stage: 'TRAINING', version: 4 }];
+    const pending = actions.decideRequest(current, { requestId: 'R055', decision: 'APPROVE' });
+    current.close();
+    expect((await pending).outcome).toBe('rejected');
+    expect(calls).toHaveLength(0);
+  });
+
   it('decides a visible request at the stage of the role with its current version and the user token', async () => {
     rows = [{ stage: 'TRAINING', version: 4 }];
     const result = await actions.decideRequest(session('training'), { requestId: 'R055', decision: 'APPROVE' });

@@ -1,13 +1,15 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { INestApplication } from '@nestjs/common';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Usage } from '@openai/codex-sdk';
 import type { CodexFactory } from '../../src/ai/codex-agent-runner.js';
 import type { RolePolicy } from '../../src/ai/role-policy.js';
 import { MCP_BEARER_ENV_VAR } from '../../src/ai/codex-thread-config.js';
+import { ViewCatalogPrompt } from '../../src/ai/prompts/view-catalog-prompt.js';
+import { DomainVocabulary } from '../../src/mcp/domain-vocabulary.js';
 import { McpSessionStore } from '../../src/mcp/mcp-session-store.js';
 import type { UserContext } from '../../src/platform/auth/user-context.js';
 import { FixtureDatabase } from '../support/fixture-database.js';
@@ -63,6 +65,7 @@ describe('model mode with a fake Codex client', () => {
   let mcpUrl: string;
   let factoryCalls: { options: Parameters<CodexFactory>[0]; threadOptions: Record<string, unknown> }[];
   let prompts: string[];
+  let signal: AbortSignal | undefined;
   let behavior: (bearer: string) => Promise<{ finalResponse: string; usage: Partial<Usage> & { input_tokens: number; output_tokens: number } | null }>;
   let workingDirectoriesSeen: { path: string; entries: string[] }[];
 
@@ -70,7 +73,8 @@ describe('model mode with a fake Codex client', () => {
     startThread: (threadOptions = {}) => {
       factoryCalls.push({ options, threadOptions: threadOptions as Record<string, unknown> });
       return {
-        run: async (input) => {
+        run: async (input, turnOptions) => {
+          signal = turnOptions?.signal;
           prompts.push(String(input));
           const directory = String(threadOptions.workingDirectory);
           workingDirectoriesSeen.push({ path: directory, entries: readdirSync(directory) });
@@ -136,6 +140,68 @@ describe('model mode with a fake Codex client', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('lets the model select a scoped read with fast mode off and renders its verified rows', async () => {
+    let result: unknown;
+    let instructions = '';
+    behavior = async (bearer) => {
+      instructions = readFileSync(String(factoryCalls[0]?.options.config?.model_instructions_file), 'utf8');
+      result = await callTool(mcpUrl, bearer, '@pending_requests');
+      return {
+        finalResponse: JSON.stringify({
+          answer: 'Fila de Formação\n[[requests:t1:pt]]',
+          evidence: [{ label: 'Fila', view: 'analytics.training_requests', rowIds: ['3', '6', '7', '1'], sourceRefs: [] }],
+        }),
+        usage: null,
+      };
+    };
+    const response = await harness.ask('training.one@example.test', 'training', 'Mostra a fila.', { ...MODEL_POLICY, skills: [] });
+    expect(response.status).toBe(200);
+    expect(instructions).toContain('Rocky');
+    expect(instructions).not.toContain('Mostra a fila');
+    expect(existsSync(String(factoryCalls[0]?.options.config?.model_instructions_file))).toBe(false);
+    expect(prompts[0]).not.toContain('Report C');
+    expect(result).toMatchObject({
+      view: 'training_requests', truncated: false, tableMarkers: expect.arrayContaining(['[[requests:t1:pt]]']),
+      rows: [{ id: '3', total: '3', paid_count: '1', paid_already_completed_count: '0' }, { id: '6' }, { id: '7' }],
+    });
+    expect(response.body.answer).toContain('| 3 | Report C | ops | Privacy advanced | 80.00 EUR | 2030-05-03 |');
+    expect(response.body.answer).not.toContain('[[requests:');
+    expect(response.body.toolCalls).toEqual([expect.objectContaining({ tool: 'run_sql', outcome: 'success', rows: 3 })]);
+    expect(response.body.evidence).toEqual([{
+      label: 'Fila', view: 'training_requests', rowIds: ['3', '6', '7'],
+      sourceRefs: ['learning:request:3', 'learning:request:6', 'learning:request:7'],
+    }]);
+    expect(capture.byOperation('ai.model')[0]).toMatchObject({
+      promptMs: expect.any(Number), firstToolMs: expect.any(Number), durationMs: expect.any(Number), inputCharacters: prompts[0]?.length,
+    });
+    expect(capture.raw()).not.toContain('Report C');
+  });
+
+  it('rejects unauthorized and modified query names and keeps custom SQL available', async () => {
+    const results: unknown[] = [];
+    behavior = async (bearer) => {
+      for (const sql of ['@pending_requests', '@my_obligations; select 1', 'select count(*) as total from analytics.obligations']) {
+        results.push(await callTool(mcpUrl, bearer, sql));
+      }
+      return { finalResponse: JSON.stringify({ answer: 'Done', evidence: [] }), usage: null };
+    };
+    const response = await harness.ask('report.a@example.test', 'employee', 'Count my obligations.', MODEL_POLICY);
+    expect(response.status).toBe(200);
+    expect(results).toMatchObject([{ error: 'The SQL was refused' }, { error: 'The SQL was refused' }, { rows: [{ total: '2' }] }]);
+    expect(response.body.toolCalls.map((call: { outcome: string }) => call.outcome)).toEqual(['rejected', 'rejected', 'success']);
+  });
+
+  it('skips both metadata reads for profiles with an empty catalogue section', async () => {
+    const catalog = vi.spyOn(app.get(ViewCatalogPrompt), 'render');
+    const vocabulary = vi.spyOn(app.get(DomainVocabulary), 'termsFor');
+    const policy = { ...MODEL_POLICY, sections: testSections({ catalog: '  ' }) };
+    const response = await harness.ask('report.a@example.test', 'employee', 'How many obligations?', policy);
+    expect(response.status).toBe(200);
+    expect(catalog).not.toHaveBeenCalled();
+    expect(vocabulary).not.toHaveBeenCalled();
   });
 
   it('returns the charts the model built through MCP where its answer places them', async () => {
@@ -162,6 +228,37 @@ describe('model mode with a fake Codex client', () => {
     expect({ ...chart, rows: undefined }).toEqual({ id: 'c1', type: 'column', title: 'Obligations by state', unit: 'count', x: 'state', y: ['total'], truncated: false, rows: undefined });
     expect(chart?.rows.reduce((sum, row) => sum + row.total, 0)).toBe(2);
     expect(chart?.rows.every((row) => typeof row.state === 'string')).toBe(true);
+  });
+
+  it('returns the report charts the model built through MCP in one tool call where its answer places them', async () => {
+    behavior = async (bearer) => {
+      const built = (await callNamedTool(mcpUrl, bearer, 'build_report', { report: 'my_progress' })) as { charts: { marker: string }[]; skipped: string[] };
+      return {
+        finalResponse: JSON.stringify({ answer: `Your progress.\n${built.charts.map((chart) => chart.marker).join('\n')}`, evidence: [], followUps: [] }),
+        usage: { input_tokens: 20, output_tokens: 10 },
+      };
+    };
+
+    const response = await harness.ask('report.a@example.test', 'employee', 'Show my progress report', { ...MODEL_POLICY, tools: [...READ_TOOLS, 'build_chart', 'build_report'] });
+
+    expect(response.status).toBe(200);
+    expect(response.body.answer).toBe('Your progress.\n[[chart:c1]]\n[[chart:c2]]\n[[chart:c3]]\n[[chart:c4]]');
+    const charts = response.body.charts as { id: string; title: string; rows: unknown[] }[];
+    expect(charts.map(({ id, title }) => [id, title])).toEqual([
+      ['c1', 'My training at a glance'],
+      ['c2', 'My obligations by state'],
+      ['c3', 'My open obligations by deadline month'],
+      ['c4', 'My training hours by platform'],
+    ]);
+    expect(charts[0]?.rows).toEqual([
+      { label: 'Obligations', value: 2 },
+      { label: 'Completed', value: 0 },
+      { label: 'At Risk', value: 1 },
+      { label: 'Non-Compliant', value: 1 },
+    ]);
+    expect((response.body.toolCalls as { tool: string; outcome: string; rows: number }[]).filter((call) => call.tool === 'build_report')).toEqual([
+      expect.objectContaining({ tool: 'build_report', outcome: 'success', rows: 8 }),
+    ]);
   });
 
   it('runs the model through the MCP session of the person and reports usage', async () => {
@@ -534,6 +631,38 @@ describe('model mode with a fake Codex client', () => {
 
     expect(response.status).toBe(429);
     expect(factoryCalls).toEqual([]);
+  });
+
+  it('aborts only the matching caller and releases the slot before confirming cancellation', async () => {
+    const id = crypto.randomUUID();
+    const url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}/internal/ai/investigations`;
+    const headers = async (email: string) => ({
+      Authorization: `Bearer ${await harness.tokens.serviceToken()}`,
+      'X-User-Authorization': `Bearer ${await harness.userToken(email, 'employee')}`,
+    });
+    const owner = await headers('report.a@example.test');
+    const cancel = (credentials: Record<string, string>) => fetch(`${url}/${id}/cancel`, { method: 'POST', headers: credentials });
+    const quick = behavior;
+    behavior = () => new Promise((resolve) => {
+      signal?.addEventListener('abort', () => resolve({ finalResponse: '{}', usage: null }), { once: true });
+    });
+    const stream = await fetch(`${url}/stream`, {
+      method: 'POST',
+      headers: { ...owner, 'Content-Type': 'application/json', 'X-Correlation-Id': id },
+      body: JSON.stringify({ question: 'Stop this question', policy: MODEL_POLICY }),
+    });
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    const first = signal;
+    expect((await cancel(await headers('report.b@example.test'))).status).toBe(204);
+    expect(first?.aborted).toBe(false);
+    expect((await cancel(owner)).status).toBe(204);
+    expect(first?.aborted).toBe(true);
+    behavior = quick;
+    const next = await harness.ask('report.a@example.test', 'employee', 'How many obligations?', MODEL_POLICY);
+    expect(next.status).toBe(200);
+    expect(JSON.parse(await stream.text())).toEqual({ type: 'cancelled' });
+    expect(capture.byOperation('ai.investigation').map((entry) => entry.outcome)).toEqual(['cancelled', 'answered']);
+    expect((await cancel(owner)).status).toBe(204);
   });
 
   it('releases the slot after a timeout so a new investigation is admitted', async () => {

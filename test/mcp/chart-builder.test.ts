@@ -49,6 +49,7 @@ describe('chartFrom', () => {
   it.each([
     ['no rows', request(), [], 'The query returned no rows, so there is nothing to chart'],
     ['a missing field', request({ type: 'stacked_bar' }), [{ unit: 'Sales', total: 1 }], 'stacked_bar needs the fields series'],
+    ['a missing series for stacked columns', request({ type: 'stacked_column' }), [{ unit: 'Sales', total: 1 }], 'stacked_column needs the fields series'],
     ['an unknown column', request({ fields: { category: 'bu', value: 'total' } }), [{ unit: 'Sales', total: 1 }], 'The result has no column for category=bu; its columns are unit, total'],
     ['one column for two fields', request({ fields: { category: 'total', value: 'total' } }), [{ total: 1 }], 'Each field needs its own column'],
     ['a value that is not a number', request(), [{ unit: 'Sales', total: '12' }, { unit: 'Ops', total: 'many' }], 'Column total has a value that is not a number in row 2'],
@@ -73,6 +74,7 @@ describe('chartFrom', () => {
 
   it.each([
     ['column', { category: 'month', value: 'total', series: 'state' }, { x: 'month', y: ['total'], series: 'state' }],
+    ['stacked_column', { category: 'month', value: 'total', series: 'state' }, { x: 'month', y: ['total'], series: 'state' }],
     ['heatmap', { x: 'month', y: 'unit', value: 'total' }, { x: 'month', y: ['total'], series: 'unit' }],
     ['scatter', { x: 'cost', y: 'hours', label: 'course' }, { x: 'cost', y: ['hours'] }],
     ['sankey', { source: 'from', target: 'to', value: 'total' }, { x: 'from', y: ['total'], series: 'to' }],

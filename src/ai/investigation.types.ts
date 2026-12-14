@@ -125,7 +125,16 @@ export interface ConversationTurn {
   readonly answer: string;
 }
 
+export interface PreviewQuery {
+  readonly view: string;
+  readonly scope: string;
+  readonly sql: string;
+  readonly limit: number;
+}
+
 export interface AnswerContext {
+  readonly onText?: (delta: string) => void;
+  readonly preview?: PreviewQuery;
   readonly question: string;
   readonly history: readonly ConversationTurn[];
   readonly session: InvestigationSession;

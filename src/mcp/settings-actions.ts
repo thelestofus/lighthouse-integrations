@@ -20,7 +20,7 @@ export class SettingsActions {
 
   updateNotificationSettings(session: InvestigationSession, transitionFrequency: 'IMMEDIATE' | 'DAILY'): Promise<ToolResult> {
     return this.runner.run(session, 'update_notification_settings', (token) =>
-      this.runner.send('update_notification_settings', transitionFrequency, {
+      this.runner.send(session, 'update_notification_settings', transitionFrequency, {
         path: '/api/learning/notification-settings',
         token,
         body: { transitionFrequency },
@@ -37,7 +37,7 @@ export class SettingsActions {
       const lists = approvers.parse(current.data);
       const key = change.stage === 'TRAINING' ? 'training' : 'finance';
       const next = [...new Set([...lists[key].filter((id) => !change.remove.includes(id)), ...change.add])];
-      return this.runner.send('set_approvers', change.stage, {
+      return this.runner.send(session, 'set_approvers', change.stage, {
         path: APPROVERS_PATH,
         token,
         body: { ...lists, [key]: next },

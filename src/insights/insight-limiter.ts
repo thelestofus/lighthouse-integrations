@@ -8,12 +8,14 @@ import { RedisConnection } from '../platform/redis/redis-connection.js';
 import { retryAfterInWindow } from '../platform/redis/sliding-window.js';
 import { CLOCK, type Clock } from '../platform/time/clock.js';
 
-const KEY_PREFIX = 'lighthouse:integrations:v1:insights:rate';
+const INSIGHT_KEY_PREFIX = 'lighthouse:integrations:v1:insights:rate';
+const COVER_KEY_PREFIX = 'lighthouse:integrations:v1:covers:rate';
 const REDIS_OUTAGE_RETRY_AFTER_SECONDS = 30;
 
 @Injectable()
 export class InsightLimiter {
   private readonly limits: InsightLimits;
+  private readonly coverLimits: InsightLimits;
 
   constructor(
     @Inject(SETTINGS) settings: Settings,
@@ -22,17 +24,26 @@ export class InsightLimiter {
     private readonly logger: StructuredLogger,
   ) {
     this.limits = settings.insights.limits;
+    this.coverLimits = settings.insights.cover.limits;
   }
 
-  async admit(user: UserContext): Promise<void> {
+  admit(user: UserContext): Promise<void> {
+    return this.check(user, INSIGHT_KEY_PREFIX, this.limits);
+  }
+
+  admitCover(user: UserContext): Promise<void> {
+    return this.check(user, COVER_KEY_PREFIX, this.coverLimits);
+  }
+
+  private async check(user: UserContext, keyPrefix: string, limits: InsightLimits): Promise<void> {
     const elapsedMs = startStopwatch();
     let retryAfterMs: number;
     try {
       retryAfterMs = await retryAfterInWindow(this.redis, {
-        key: `${KEY_PREFIX}:${user.subject}`,
+        key: `${keyPrefix}:${user.subject}`,
         nowMs: this.clock.now().getTime(),
-        windowMs: this.limits.windowSeconds * 1000,
-        max: this.limits.userMaxPerWindow,
+        windowMs: limits.windowSeconds * 1000,
+        max: limits.userMaxPerWindow,
       });
     } catch (error) {
       this.logger.warn('insight limiter failed', {
