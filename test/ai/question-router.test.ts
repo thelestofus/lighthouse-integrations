@@ -113,3 +113,7 @@ describe('routeQuestion', () => {
     expect(route(role, question)).toEqual({ tier: 'standard', reasons });
   });
 });
+
+it.each(['Prepare cinco slides para a reunião com os managers da CACIB.', 'Présentation de conformité', 'PowerPoint for managers'])('routes %s to the visual analysis tier', (question) => {
+  expect(route('training', question, { modelAvailable: true })).toEqual({ tier: 'deep', reasons: ['chart_request'] });
+});

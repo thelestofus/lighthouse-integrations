@@ -1,3 +1,4 @@
+import { presentationBrief } from './prompts/presentation.js';
 import type { ConversationTurn } from './investigation.types.js';
 import { composeInstructions, type InstructionContext } from './prompts/prompt-builder.js';
 
@@ -27,6 +28,7 @@ export function buildPrompt(input: PromptInput): string {
   return [
     composeInstructions(input),
     ...(input.prompt ? ['Additional role instructions:', input.prompt] : []),
+    ...presentationBrief(input.question),
     ...historySection(input.history),
     ...(input.preview ? [input.preview] : []),
     `Question:\n${input.question}`,

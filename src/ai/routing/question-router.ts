@@ -1,3 +1,4 @@
+import { asksForPresentation } from '../prompts/presentation.js';
 import type { UserContext } from '../../platform/auth/user-context.js';
 import { answerableIntent } from '../deterministic/answerable-intent.js';
 import { Question } from '../deterministic/question.js';
@@ -81,7 +82,7 @@ function deepReasons(question: Question, dimensions: number, input: RouteInput):
     ...(mentions(question, COMPARISON) ? ['comparison'] : []),
     ...(mentions(question, CAUSE) ? ['cause'] : []),
     ...(mentions(question, TREND) ? ['trend'] : []),
-    ...(mentions(question, VISUAL) ? ['chart_request'] : []),
+    ...(mentions(question, VISUAL) || asksForPresentation(question) ? ['chart_request'] : []),
     ...(dimensions >= MANY_DIMENSIONS ? ['many_dimensions'] : []),
     ...(input.history.length > MAX_ROUTINE_HISTORY_TURNS ? ['long_history'] : []),
   ];

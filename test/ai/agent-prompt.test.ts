@@ -83,3 +83,23 @@ describe('buildPrompt', () => {
     expect(OUTPUT_SCHEMA.required).toEqual(['answer', 'evidence', 'followUps']);
   });
 });
+
+describe('Training presentation requests', () => {
+  it.each([
+    ['Crie uma apresentação executiva sobre o compliance do último trimestre.', 'previous completed calendar quarter'],
+    ['Prepare cinco slides para a reunião com os managers da CACIB.', 'four ## headings'],
+    ['Mostre as certificações que vencem nos próximos 60 dias e os riscos associados.', 'expires_on'],
+    ['Compare todas as BUs e proponha um plano de ação para os próximos 30 dias.', 'Do not execute actions'],
+    ['Create a PowerPoint for managers', 'editable presentation'],
+    ['Prépare une présentation sur les formations', 'editable presentation'],
+    ['Prepara cinco diapositivas', 'editable presentation'],
+  ])('adds guidance for %s', (question, instruction) => {
+    const prompt = buildPrompt(input({ role: 'training', question }));
+    expect(prompt).toContain(instruction);
+    expect(prompt.endsWith(question)).toBe(true);
+  });
+
+  it('does not turn a later unrelated question into a deck', () => {
+    expect(buildPrompt(input({ history: [{question: 'Generate slides', answer: '# Title'}] }))).not.toContain('editable presentation');
+  });
+});
